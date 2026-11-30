@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en" data-color-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Portfolio Impact Studio · Acme Insurance</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.5l6 10.5H2zM8 7v2.5M8 11.5v.1"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></symbol>
+  <symbol id="i-chain" viewBox="0 0 16 16"><path d="M7 9a2.5 2.5 0 003.5 0l2-2A2.5 2.5 0 009 3.5l-1 1M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l1-1"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 16 16"><path d="M6 4v8M10 4v8"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 16 16"><path d="M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13"/></symbol>
+  <symbol id="i-reorder" viewBox="0 0 16 16"><path d="M5 13V3M2.5 5.5L5 3l2.5 2.5M11 3v10M8.5 10.5L11 13l2.5-2.5"/></symbol>
+  <symbol id="i-people" viewBox="0 0 16 16"><circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 13.5c0-2.5 2-4.5 4.5-4.5s4.5 2 4.5 4.5"/><path d="M11 3.2a2.4 2.4 0 010 4.6M12.5 9.3c1.2.6 2 1.9 2 3.7"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 1.8l5 2v4c0 3.1-2.1 5.4-5 6.4-2.9-1-5-3.3-5-6.4v-4z"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 16 16"><path d="M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z"/></symbol>
+  <symbol id="i-ai" viewBox="0 0 16 16"><path d="M8 1.5l1.6 4.9L14.5 8l-4.9 1.6L8 14.5l-1.6-4.9L1.5 8l4.9-1.6z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.5v3.5M8 5v.1"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 16 16"><path d="M2.8 8a5.2 5.2 0 101.6-3.8M2.5 2.5v3h3"/></symbol>
+  <symbol id="i-theme" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11a5.5 5.5 0 000-11z" fill="currentColor"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 16 16"><path d="M2.5 3h11v7.5h-6L4.5 13v-2.5h-2z"/></symbol>
+  <symbol id="i-diamond" viewBox="0 0 16 16"><path d="M8 2l6 6-6 6-6-6z"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 16 16"><path d="M2.5 11a5.5 5.5 0 1111 0M8 11l3-4"/></symbol>
+  <symbol id="i-money" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M10.2 5.6A2.8 2.8 0 006 8a2.8 2.8 0 004.2 2.4M4.8 7.2h4M4.8 8.8h4"/></symbol>
+</svg>
+
+<main class="wrap">
+    <div class="toolbar">
+      <p>Find next period's biggest issues, simulate options without changing the baseline, then align and decide.</p>
+      <div class="acts">
+        <span class="loz success"><svg class="i s"><use href="#i-shield"/></svg>Baseline unchanged</span>
+        <span class="loz">Synced from Focus, Jira Plans, Talent · <span id="syncAgo">just now</span></span>
+        <button class="ibtn standalone-only" id="themeBtn" data-tip="Light / dark theme (preview only; in Jira the app follows the Jira theme)" aria-label="Theme"><svg class="i"><use href="#i-theme"/></svg></button>
+        <button class="ibtn" id="resetBtn" data-tip="Reset demo" aria-label="Reset"><svg class="i"><use href="#i-reset"/></svg></button>
+      </div>
+    </div>
+
+    <ol class="tracker" id="tracker"></ol>
+
+    <!-- STEP 1 -->
+    <section class="view" id="v1">
+      <div class="grid g-detect">
+        <div class="card">
+          <div class="hd"><h2>Key issues</h2><span class="badge primary" id="issueCount">0</span>
+            <div class="sp bgroup" id="horizonSeg"><button class="btn" data-h="month">Next month</button><button class="btn on" data-h="quarter">Next quarter</button><button class="btn" data-h="half">Next 6 months</button></div>
+          </div>
+          <div class="bd"><div class="issues" id="issueList"></div></div>
+        </div>
+        <div class="grid" style="align-content:start">
+          <div class="rovo"><div class="who"><svg class="i" style="color:var(--discovery)"><use href="#i-ai"/></svg>Rovo summary<span class="loz new" style="margin-left:auto">AI</span></div><div class="txt" id="rovoTxt"></div><div class="foot"><svg class="i s"><use href="#i-info"/></svg>Uses Focus, Jira Plans and Talent data. Check AI output for accuracy.</div></div>
+          <div class="card"><div class="hd"><h2>Current forecast</h2><span class="sp small subtlest" id="hzLabel"></span></div><div class="bd"><div class="kpis" id="kpiDetect"></div></div></div>
+          <div class="card"><div class="hd"><h2>Business and IT capacity</h2><span class="sp legend"><span><i style="background:var(--heat1)"></i>Under 90%</span><span><i style="background:var(--heat2)"></i>90–100%</span><span><i style="background:var(--heat3)"></i>Over</span><span><i style="background:var(--heat4)"></i>Over 115%</span></span></div><div class="bd" id="heatDetect"></div></div>
+        </div>
+      </div>
+      <div class="foot"><span class="kbd">Use <kbd>←</kbd> <kbd>→</kbd> to move between steps. Select an issue to simulate it.</span><button class="btn primary" data-go="2">Simulate options</button></div>
+    </section>
+
+    <!-- STEP 2 -->
+    <section class="view" id="v2">
+      <div class="smsg"><svg class="i ic"><use href="#i-info"/></svg><div><b>This is a scenario.</b> Options change a copy of the plan only. The baseline and the saved plan in Jira Plans stay as they are until a decision is approved in step 4.</div></div>
+      <div class="tabs" id="issueTabs"></div>
+      <div class="grid g-sim">
+        <div class="grid" style="align-content:start">
+          <div class="card"><div class="hd"><h2>Options</h2><span class="sp small subtlest" id="simPeriod"></span></div><div class="bd"><div class="opts" id="optList"></div></div></div>
+          <button class="btn" id="bestBtn"><svg class="i"><use href="#i-ai"/></svg>Apply the best option to every issue</button>
+        </div>
+        <div class="grid" style="align-content:start">
+          <div class="card">
+            <div class="hd"><h2>Scenario timeline</h2><span class="loz" id="scnName">Current forecast</span>
+              <span class="sp legend"><span><i style="border:1px dashed var(--border-bold)"></i>Baseline</span><span><i style="background:var(--t1)"></i>Scenario</span><span><i style="background:repeating-linear-gradient(45deg,var(--danger) 0 2px,transparent 2px 4px)"></i>Slip</span><span><i style="background:var(--warning);transform:rotate(45deg) scale(.7)"></i>Board-relevant</span><span><i style="background:var(--danger);height:2px;vertical-align:3px"></i>Dependency conflict</span></span>
+            </div>
+            <div class="bd"><div class="gwrap"><svg id="gantt" width="100%"></svg></div></div>
+          </div>
+          <div class="grid g-2">
+            <div class="card"><div class="hd"><h2>Capacity in scenario</h2><span class="sp small subtlest">▲▼ against current forecast</span></div><div class="bd" id="heatSim"></div></div>
+            <div class="card"><div class="hd"><h2>Scenario against current forecast</h2></div><div class="bd"><div class="kpis" id="kpiSim"></div><div style="margin-top:16px"><table class="compare" id="cmpTable"></table></div></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="foot"><button class="btn subtle" data-go="1">Back</button><button class="btn primary" data-go="3">Discuss with stakeholders</button></div>
+    </section>
+
+    <!-- STEP 3 -->
+    <section class="view" id="v3">
+      <div class="grid g-detect">
+        <div class="card"><div class="hd"><h2>Proposals</h2><span class="loz" id="propCount"></span><button class="btn sp" id="collectBtn"><svg class="i"><use href="#i-msg"/></svg>Request feedback</button></div><div class="bd" id="propList"></div></div>
+        <div class="grid" style="align-content:start">
+          <div class="rovo"><div class="who"><svg class="i" style="color:var(--discovery)"><use href="#i-ai"/></svg>Rovo: consequences for connected work<span class="loz new" style="margin-left:auto">AI</span></div><div class="txt" id="rovoAlign"></div><div class="foot"><svg class="i s"><use href="#i-info"/></svg>Uses Focus, Jira Plans and Talent data. Check AI output for accuracy.</div></div>
+          <div class="card"><div class="hd"><h2>What the scenario changes</h2><span class="sp legend"><span><i style="background:var(--danger)"></i>Current forecast</span><span><i style="background:var(--success)"></i>Scenario</span></span></div><div class="bd"><div class="cbars" id="cbars"></div></div></div>
+          <div class="card"><div class="hd"><h2>Trade-offs that need a decision</h2></div><div class="bd" id="trades"></div></div>
+        </div>
+      </div>
+      <div class="foot"><button class="btn subtle" data-go="2">Back</button><button class="btn primary" data-go="4">Agree next steps</button></div>
+    </section>
+
+    <!-- STEP 4 -->
+    <section class="view" id="v4">
+      <div class="card"><div class="hd"><h2>Decision register</h2><span class="loz" id="decCount"></span><span class="sp"></span><button class="btn" id="approveBtn"><svg class="i"><use href="#i-shield"/></svg>Request approval</button><button class="btn primary" id="applyBtn" disabled><svg class="i"><use href="#i-bolt"/></svg>Apply to plans</button></div><div class="bd"><table class="reg" id="regTable"></table></div></div>
+      <div class="grid g-2" style="margin-top:16px">
+        <div class="card"><div class="hd"><h2>Approval at the right governance level</h2></div><div class="bd" id="chain"></div></div>
+        <div class="card"><div class="hd"><h2>Plans and portfolio tracking</h2><span class="sp loz" id="syncState">Waiting for approval</span></div><div class="bd"><div class="sync" id="syncLog"><div class="subtlest">Approved changes are written to Jira Plans, Jira work items, Focus and Talent. Nothing is written before approval.</div></div></div></div>
+      </div>
+      <div class="card" style="margin-top:16px"><div class="hd"><h2>How this is built</h2><span class="sp small subtlest">standard, configuration or custom</span></div><div class="bd"><div class="built">
+        <div class="b"><div class="h"><span class="loz success">Standard</span>Jira Plans</div><p>Dependencies as blocks links, baseline and forecast dates, plan scenarios as a what-if sandbox, team capacity.</p></div>
+        <div class="b"><div class="h"><span class="loz success">Standard</span>Focus and Talent</div><p>Programs, priorities and budgets in Focus. Positions and team capacity from Talent. Status updates and change proposals.</p></div>
+        <div class="b"><div class="h"><span class="loz inprogress">Configuration</span>Fields and rules</div><p>Board-relevant milestone flag, PMO intervention level, governance thresholds for program, PMO and ExCo.</p></div>
+        <div class="b"><div class="h"><span class="loz new">Custom</span>This Forge app</div><p>Ranks key issues, compares options side by side, records decisions and writes approved changes. Runs on Atlassian; no data leaves the site.</p></div>
+      </div></div></div>
+      <div class="foot"><button class="btn subtle" data-go="3">Back</button><span class="kbd">Demo data: Acme Insurance sample portfolio (fictional), as of 15 May 2027</span></div>
+    </section>
+</main>
+<div id="tip"></div>
+<div class="flags" id="flags"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,318 @@
+/* Atlassian Design System tokens. Each alias resolves to the real --ds-* token, so inside Jira
+   (after view.theme.enable()) it follows the user's light or dark theme. The hex after the comma is
+   the fallback for the standalone preview, where no tokens are loaded. */
+:root{
+  --surface:var(--ds-surface,#ffffff);            /* elevation.surface */
+  --surface-sunken:var(--ds-surface-sunken,#f8f8f8);     /* elevation.surface.sunken */
+  --surface-raised:var(--ds-surface-raised,#ffffff);     /* elevation.surface.raised */
+  --surface-overlay:var(--ds-surface-overlay,#ffffff);    /* elevation.surface.overlay */
+  --hovered:var(--ds-background-neutral-subtle-hovered,#f0f1f2);            /* color.background.neutral.subtle.hovered */
+  --pressed:var(--ds-background-neutral-subtle-pressed,#dddee1);            /* color.background.neutral.subtle.pressed */
+  --neutral:var(--ds-background-neutral,#f0f1f2);            /* color.background.neutral */
+  --neutral-hovered:var(--ds-background-neutral-hovered,#dddee1);
+  --text:var(--ds-text,#292a2e);               /* color.text */
+  --text-subtle:var(--ds-text-subtle,#505258);        /* color.text.subtle */
+  --text-subtlest:var(--ds-text-subtlest,#6b6e76);      /* color.text.subtlest */
+  --text-inverse:var(--ds-text-inverse,#ffffff);       /* color.text.inverse */
+  --border:var(--ds-border,#dddee1);             /* color.border */
+  --border-bold:var(--ds-border-bold,#8c8f97);        /* color.border.bold */
+  --border-focused:var(--ds-border-focused,#4688ec);     /* color.border.focused */
+  --brand:var(--ds-background-brand-bold,#1868db);              /* color.background.brand.bold */
+  --brand-hovered:var(--ds-background-brand-bold-hovered,#1558bc);
+  --link:var(--ds-link,#1868db);               /* color.link */
+  --selected-bg:var(--ds-background-selected,#e9f2fe);        /* color.background.selected */
+  --selected-text:var(--ds-text-selected,#1868db);      /* color.text.selected */
+  --selected-border:var(--ds-border-selected,#1868db);    /* color.border.selected */
+  --danger:var(--ds-background-danger-bold,#c9372c); --danger-bg:var(--ds-background-danger,#ffeceb); --danger-text:var(--ds-text-danger,#ae2e24);
+  --warning:var(--ds-background-warning-bold,#fca700); --warning-bg:var(--ds-background-warning,#fff5db); --warning-text:var(--ds-text-warning,#9e4c00);
+  --success:var(--ds-background-success-bold,#22a06b); --success-bg:var(--ds-background-success,#dcfff1); --success-text:var(--ds-text-success,#216e4e);
+  --info-bg:var(--ds-background-information,#e9f2fe); --info-text:var(--ds-text-information,#1558bc);
+  --discovery:var(--ds-background-discovery-bold,#964ac0); --discovery-bg:var(--ds-background-discovery,#f8eefe); --discovery-text:var(--ds-text-discovery,#803fa5);
+  --t1:var(--ds-background-accent-blue-bolder,#1868db); --t1-bg:var(--ds-background-accent-blue-subtlest,#e9f2fe); --t1-text:var(--ds-text-accent-blue,#1558bc);     /* accent.blue */
+  --t2:var(--ds-background-accent-purple-bolder,#964ac0); --t2-bg:var(--ds-background-accent-purple-subtlest,#f8eefe); --t2-text:var(--ds-text-accent-purple,#803fa5);     /* accent.purple */
+  --t3:var(--ds-background-accent-teal-bolder,#2898bd); --t3-bg:var(--ds-background-accent-teal-subtlest,#e7f9ff); --t3-text:var(--ds-text-accent-teal,#206a83);     /* accent.teal */
+  --t4:var(--ds-background-accent-orange-bolder,#e06c00); --t4-bg:var(--ds-background-accent-orange-subtlest,#fff4e5); --t4-text:var(--ds-text-accent-orange,#a54800);     /* accent.orange */
+  --heat0:var(--ds-surface-sunken,#f8f8f8); --heat0-t:var(--ds-text-subtlest,#6b6e76); --heat1:var(--ds-background-success,#dcfff1); --heat1-t:var(--ds-text-success-bolder,#164b35); --heat2:var(--ds-background-warning,#fff5db); --heat2-t:var(--ds-text-warning-bolder,#7f5f01);
+  --heat3:var(--ds-background-danger-subtler,#ffd5d2); --heat3-t:var(--ds-text-danger-bolder,#5d1f1a); --heat4:var(--ds-background-danger-bold,#c9372c); --heat4-t:var(--ds-text-inverse,#ffffff);
+  --grid:var(--ds-background-neutral,#f0f1f2);
+  --shadow-raised:var(--ds-shadow-raised,0 1px 1px rgba(30,31,33,.25),0 0 1px rgba(30,31,33,.31));   /* elevation.shadow.raised */
+  --shadow-overlay:var(--ds-shadow-overlay,0 8px 12px rgba(30,31,33,.15),0 0 1px rgba(30,31,33,.31)); /* elevation.shadow.overlay */
+  --ai:linear-gradient(90deg,var(--ds-background-brand-bold,#1868db),var(--ds-background-discovery-bold,#bf63f3),var(--ds-background-warning-bold,#fca700));
+  color-scheme:light;
+}
+/* Standalone dark preview: the same tokens with dark fallbacks. In Jira the real tokens win. */
+html[data-color-mode=dark]{
+  --surface:var(--ds-surface,#1f1f21); --surface-sunken:var(--ds-surface-sunken,#18191a); --surface-raised:var(--ds-surface-raised,#242528); --surface-overlay:var(--ds-surface-overlay,#2b2c2f); --hovered:var(--ds-background-neutral-subtle-hovered,#2b2c2f); --pressed:var(--ds-background-neutral-subtle-pressed,#3d3f43);
+  --neutral:var(--ds-background-neutral,#2b2c2f); --neutral-hovered:var(--ds-background-neutral-hovered,#3d3f43);
+  --text:var(--ds-text,#cecfd2); --text-subtle:var(--ds-text-subtle,#a9abaf); --text-subtlest:var(--ds-text-subtlest,#96999e); --text-inverse:var(--ds-text-inverse,#1f1f21); --border:var(--ds-border,#3d3f43); --border-bold:var(--ds-border-bold,#7e8188); --border-focused:var(--ds-border-focused,#8fb8f6);
+  --brand:var(--ds-background-brand-bold,#669df1); --brand-hovered:var(--ds-background-brand-bold-hovered,#8fb8f6); --link:var(--ds-link,#669df1); --selected-bg:var(--ds-background-selected,#1c2b42); --selected-text:var(--ds-text-selected,#669df1); --selected-border:var(--ds-border-selected,#669df1);
+  --danger:var(--ds-background-danger-bold,#e2483d); --danger-bg:var(--ds-background-danger,#42221f); --danger-text:var(--ds-text-danger,#fd9891);
+  --warning:var(--ds-background-warning-bold,#fbc828); --warning-bg:var(--ds-background-warning,#3a2c1f); --warning-text:var(--ds-text-warning,#fbc828);
+  --success:var(--ds-background-success-bold,#2abb7f); --success-bg:var(--ds-background-success,#1c3329); --success-text:var(--ds-text-success,#7ee2b8);
+  --info-bg:var(--ds-background-information,#1c2b42); --info-text:var(--ds-text-information,#8fb8f6); --discovery:var(--ds-background-discovery-bold,#c97cf4); --discovery-bg:var(--ds-background-discovery,#35243f); --discovery-text:var(--ds-text-discovery,#d8a0f7);
+  --t1:var(--ds-background-accent-blue-bolder,#669df1); --t1-bg:var(--ds-background-accent-blue-subtlest,#1c2b42); --t1-text:var(--ds-text-accent-blue,#8fb8f6);
+  --t2:var(--ds-background-accent-purple-bolder,#c97cf4); --t2-bg:var(--ds-background-accent-purple-subtlest,#35243f); --t2-text:var(--ds-text-accent-purple,#d8a0f7);
+  --t3:var(--ds-background-accent-teal-bolder,#6cc3e0); --t3-bg:var(--ds-background-accent-teal-subtlest,#1e3137); --t3-text:var(--ds-text-accent-teal,#9dd9ee);
+  --t4:var(--ds-background-accent-orange-bolder,#f38a3f); --t4-bg:var(--ds-background-accent-orange-subtlest,#3a2c1f); --t4-text:var(--ds-text-accent-orange,#fec195);
+  --heat0:var(--ds-surface-sunken,#242528); --heat0-t:var(--ds-text-subtlest,#96999e); --heat1:var(--ds-background-success,#1c3329); --heat1-t:var(--ds-text-success-bolder,#7ee2b8); --heat2:var(--ds-background-warning,#3a2c1f); --heat2-t:var(--ds-text-warning-bolder,#fbc828);
+  --heat3:var(--ds-background-danger-subtler,#5d1f1a); --heat3-t:var(--ds-text-danger-bolder,#ffd5d2); --heat4:var(--ds-background-danger-bold,#e2483d); --heat4-t:var(--ds-text-inverse,#1f1f21);
+  --grid:var(--ds-background-neutral,#2b2c2f);
+  --shadow-raised:var(--ds-shadow-raised,0 1px 1px rgba(1,4,4,.5),0 0 1px rgba(1,4,4,.5));
+  --shadow-overlay:var(--ds-shadow-overlay,0 8px 12px rgba(1,4,4,.36),0 0 1px rgba(1,4,4,.5));
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--surface);color:var(--text);font:14px/20px "Atlassian Sans",ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Ubuntu,system-ui,"Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+svg.i.s{width:12px;height:12px}
+button{font:inherit}
+
+/* --- page content ------------------------------------------------------------------------
+   Jira draws the top navigation, the sidebar and (layout: native) the page title around the
+   app's iframe, so the app renders only its content. The standalone preview adds a page margin. */
+.wrap{max-width:1520px;margin:0 auto;padding:4px 0 48px}
+html.standalone .wrap{padding:24px 32px 48px}
+html:not(.standalone) .standalone-only{display:none}
+.ibtn{width:32px;height:32px;display:grid;place-items:center;border-radius:4px;border:0;background:transparent;color:var(--text-subtle);cursor:pointer}
+.ibtn:hover{background:var(--hovered)}
+.ibtn:active{background:var(--pressed)}
+.avatar{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:653;color:var(--text-inverse);background:var(--t1);flex:none}
+.toolbar{display:flex;align-items:center;gap:8px;margin:0 0 20px;flex-wrap:wrap}
+.toolbar p{margin:0;color:var(--text-subtle)}
+.toolbar .acts{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+/* --- lozenge (sentence case) ---------------------------------------------------------------- */
+.loz{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border-radius:3px;font-size:12px;font-weight:653;line-height:16px;white-space:nowrap;background:var(--neutral);color:var(--text-subtle);flex:none}
+.loz.success{background:var(--success-bg);color:var(--success-text)}
+.loz.removed{background:var(--danger-bg);color:var(--danger-text)}
+.loz.moved{background:var(--warning-bg);color:var(--warning-text)}
+.loz.inprogress{background:var(--info-bg);color:var(--info-text)}
+.loz.new{background:var(--discovery-bg);color:var(--discovery-text)}
+.loz.bold.removed{background:var(--danger);color:var(--text-inverse)}
+.prog{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:3px;font-size:12px;font-weight:653}
+.prog.t1{background:var(--t1-bg);color:var(--t1-text)} .prog.t2{background:var(--t2-bg);color:var(--t2-text)}
+.prog.t3{background:var(--t3-bg);color:var(--t3-text)} .prog.t4{background:var(--t4-bg);color:var(--t4-text)}
+/* Project codes that link to their Jira work item. In text they use the ADS link colour; on a program chip
+   the chip keeps its program colour and gets the link underline on hover. */
+a.jira{color:var(--link);text-decoration:none;cursor:pointer;border-radius:3px}
+a.jira:hover,a.jira:hover tspan{text-decoration:underline}
+a.jira:focus-visible{outline:2px solid var(--border-focused);outline-offset:1px}
+.badge{display:inline-grid;place-items:center;min-width:20px;height:16px;padding:0 4px;border-radius:8px;font-size:12px;font-weight:653;background:var(--neutral);color:var(--text)}
+.badge.primary{background:var(--brand);color:var(--text-inverse)}
+
+/* --- buttons ------------------------------------------------------------------------------ */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border-radius:4px;border:1px solid var(--border);background:var(--surface);color:var(--text-subtle);font-weight:500;font-size:14px;cursor:pointer;white-space:nowrap;transition:background .1s}
+.btn:hover{background:var(--hovered)}
+.btn:active{background:var(--pressed)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:var(--text-inverse)}
+.btn.primary:hover{background:var(--brand-hovered)}
+.btn.subtle{border-color:transparent;background:transparent}
+.btn.subtle:hover{background:var(--hovered)}
+.btn.small{height:24px;padding:0 8px;font-size:12px}
+.btn:disabled{cursor:not-allowed;background:var(--neutral);border-color:transparent;color:var(--text-subtlest);opacity:.7}
+.btn:focus-visible,.ibtn:focus-visible{outline:2px solid var(--border-focused);outline-offset:2px}
+.bgroup{display:inline-flex;gap:0}
+.bgroup .btn{border-radius:0;margin-left:-1px}
+.bgroup .btn:first-child{border-radius:4px 0 0 4px;margin-left:0}
+.bgroup .btn:last-child{border-radius:0 4px 4px 0}
+.bgroup .btn.on{background:var(--selected-bg);color:var(--selected-text);border-color:var(--selected-border);position:relative;z-index:1}
+
+/* --- progress tracker --------------------------------------------------------------------- */
+.tracker{display:grid;grid-template-columns:repeat(4,1fr);margin:0 0 24px;list-style:none;padding:0}
+.tracker li{position:relative;text-align:center;cursor:pointer;padding-top:20px}
+.tracker li::before{content:"";position:absolute;top:5px;left:0;right:0;height:4px;background:var(--neutral)}
+.tracker li:first-child::before{left:50%} .tracker li:last-child::before{right:50%}
+.tracker li .fill{position:absolute;top:5px;left:0;height:4px;width:0;background:var(--brand);transition:width .35s cubic-bezier(.15,1,.3,1)}
+.tracker li:first-child .fill{left:50%}
+.tracker li.done .fill{width:100%} .tracker li:first-child.done .fill{width:50%}
+.tracker li.on .fill{width:50%} .tracker li:first-child.on .fill{width:0}
+.tracker .dot{position:absolute;top:0;left:50%;transform:translateX(-50%);width:14px;height:14px;border-radius:50%;background:var(--neutral-hovered);transition:all .25s;z-index:1}
+.tracker li.done .dot{background:var(--brand)}
+.tracker li.on .dot{background:var(--surface);box-shadow:inset 0 0 0 4px var(--brand)}
+.tracker .lbl{font-size:14px;font-weight:500;color:var(--text-subtlest);margin-top:4px}
+.tracker li.on .lbl{color:var(--brand);font-weight:653}
+.tracker li.done .lbl{color:var(--text)}
+.tracker .who{font-size:12px;color:var(--text-subtlest)}
+.tracker li:hover .lbl{text-decoration:underline}
+
+.view{display:none}
+.view.on{display:block;animation:enter .3s cubic-bezier(.15,1,.3,1)}
+@keyframes enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* --- containers --------------------------------------------------------------------------- */
+.card{background:var(--surface-raised);border-radius:8px;box-shadow:var(--shadow-raised)}
+.card .hd{display:flex;align-items:center;gap:8px;padding:16px 16px 8px;flex-wrap:wrap}
+.card .hd .sp{margin-left:auto}
+.card .bd{padding:8px 16px 16px}
+h2{font-size:16px;line-height:20px;font-weight:653;margin:0}
+h3{font-size:14px;line-height:20px;font-weight:653;margin:0}
+.subtle{color:var(--text-subtle)} .subtlest{color:var(--text-subtlest)} .small{font-size:12px;line-height:16px}
+.grid{display:grid;gap:16px}
+.g-detect{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+.g-sim{grid-template-columns:360px minmax(0,1fr)}
+.g-2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media(max-width:1280px){.g-detect,.g-sim,.g-2{grid-template-columns:1fr}}
+
+/* --- section message ---------------------------------------------------------------------- */
+.smsg{display:flex;gap:8px;padding:12px 16px;border-radius:4px;background:var(--info-bg);margin-bottom:16px}
+.smsg .ic{color:var(--info-text);margin-top:2px}
+.smsg b{font-weight:653}
+
+/* --- KPIs --------------------------------------------------------------------------------- */
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.kpi{padding:12px;border-radius:6px;border:1px solid var(--border);background:var(--surface)}
+.kpi .l{font-size:12px;line-height:16px;color:var(--text-subtle);font-weight:500}
+.kpi .v{font-size:24px;line-height:28px;font-weight:653;margin-top:4px;font-variant-numeric:tabular-nums}
+.kpi .v small{font-size:12px;color:var(--text-subtlest);font-weight:500;margin-left:4px}
+.kpi .delta{font-size:12px;line-height:16px;margin-top:4px;display:flex;gap:4px;align-items:center}
+.kpi.bad .v{color:var(--danger-text)} .kpi.warn .v{color:var(--warning-text)} .kpi.ok .v{color:var(--success-text)}
+.up{color:var(--danger-text);font-weight:653} .down{color:var(--success-text);font-weight:653}
+
+/* --- issue list --------------------------------------------------------------------------- */
+.issues{display:flex;flex-direction:column;gap:8px}
+.issue{display:grid;grid-template-columns:32px 1fr auto;gap:12px;padding:12px;border-radius:6px;border:1px solid var(--border);background:var(--surface);cursor:pointer;transition:background .1s,border-color .1s;animation:enter .3s both cubic-bezier(.15,1,.3,1)}
+.issue:hover{background:var(--hovered)}
+.issue.sel{border-color:var(--selected-border);background:var(--selected-bg);box-shadow:inset 0 0 0 1px var(--selected-border)}
+.issue .rank{width:32px;height:32px;border-radius:6px;display:grid;place-items:center;font-weight:653}
+.issue.crit .rank{background:var(--danger);color:var(--text-inverse)}
+.issue.high .rank{background:var(--danger-bg);color:var(--danger-text)}
+.issue.med .rank{background:var(--warning-bg);color:var(--warning-text)}
+.issue .ttl{font-weight:653}
+.issue .facts{font-size:12px;line-height:16px;color:var(--text-subtle);margin-top:4px}
+.issue .meta{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}
+.issue .sev{text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.issue .num{font-size:20px;line-height:24px;font-weight:653;font-variant-numeric:tabular-nums}
+/* Score info: an ADS subtle icon button (24px, icon.subtle, neutral.subtle hover and press, border.focused ring). */
+.issue .num{display:flex;align-items:center;gap:4px}
+.issue .num .calc{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:4px;background:none;color:var(--ds-icon-subtle,var(--text-subtle));cursor:pointer}
+.issue .num .calc:hover{background:var(--hovered);color:var(--ds-icon,var(--text))}
+.issue .num .calc:active{background:var(--pressed)}
+.issue .num .calc:focus-visible{outline:2px solid var(--border-focused);outline-offset:0}
+.meter{height:4px;width:80px;border-radius:2px;background:var(--neutral);overflow:hidden}
+.meter i{display:block;height:100%;border-radius:2px;width:0;transition:width .6s cubic-bezier(.15,1,.3,1)}
+
+/* --- Rovo --------------------------------------------------------------------------------- */
+.rovo{position:relative;border-radius:8px;background:var(--surface-raised);box-shadow:var(--shadow-raised);padding:16px;overflow:hidden}
+.rovo::before{content:"";position:absolute;left:0;top:0;right:0;height:3px;background:var(--ai)}
+.rovo .who{display:flex;align-items:center;gap:8px;font-weight:653}
+.rovo .txt{margin-top:8px;min-height:80px;color:var(--text)}
+.rovo .txt b{font-weight:653}
+.rovo .foot{margin-top:8px;font-size:12px;color:var(--text-subtlest);display:flex;gap:8px;align-items:center}
+.caret{display:inline-block;width:2px;height:16px;background:var(--brand);margin-left:1px;vertical-align:-3px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* --- heatmap ------------------------------------------------------------------------------ */
+.heat{width:100%;border-collapse:separate;border-spacing:2px}
+.heat th{font-size:12px;line-height:16px;font-weight:500;color:var(--text-subtlest);text-align:center;padding:2px}
+.heat th.hz{color:var(--brand);font-weight:653}
+.heat td.tn{font-size:12px;color:var(--text-subtle);white-space:nowrap;padding-right:8px}
+.cell{position:relative;height:28px;border-radius:3px;display:grid;place-items:center;font-size:12px;font-weight:653;font-variant-numeric:tabular-nums;transition:background-color .5s,color .5s}
+.cell.h0{background:var(--heat0);color:var(--heat0-t);font-weight:500} .cell.h1{background:var(--heat1);color:var(--heat1-t)}
+.cell.h2{background:var(--heat2);color:var(--heat2-t)} .cell.h3{background:var(--heat3);color:var(--heat3-t)} .cell.h4{background:var(--heat4);color:var(--heat4-t)}
+.cell:hover{outline:2px solid var(--border-focused);outline-offset:-2px}
+.cell .dl{position:absolute;right:3px;top:1px;font-size:9px;line-height:10px}
+.cell.flash{animation:flash .6s}
+@keyframes flash{0%{outline:2px solid var(--brand);outline-offset:-2px}100%{outline:2px solid transparent}}
+.legend{display:flex;gap:12px;align-items:center;font-size:12px;color:var(--text-subtle);flex-wrap:wrap}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:4px;vertical-align:-2px}
+
+/* --- timeline ----------------------------------------------------------------------------- */
+.gwrap{position:relative;max-height:620px;overflow:auto;border:1px solid var(--border);border-radius:6px}
+.flow{stroke-dasharray:4 4;animation:flow .8s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-8}}
+
+/* --- tabs --------------------------------------------------------------------------------- */
+/* The baseline is an inset shadow, not a border, so the 2px tab underline sits on it without a negative
+   margin; that margin made the strip 2px too tall and overflow-x:auto then showed a vertical scrollbar. */
+.tabs{display:flex;gap:0;box-shadow:inset 0 -2px 0 var(--border);margin-bottom:16px;overflow-x:auto;overflow-y:hidden}
+.tab{display:flex;align-items:center;gap:6px;padding:8px 8px;margin:0 4px 0 0;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--text-subtle);font-weight:500;cursor:pointer;white-space:nowrap}
+.tab:hover{color:var(--text);border-bottom-color:var(--border-bold)}
+.tab.on{color:var(--selected-text);border-bottom-color:var(--selected-border)}
+
+/* --- option cards ------------------------------------------------------------------------- */
+.opts{display:flex;flex-direction:column;gap:8px}
+.opt{position:relative;padding:12px;border-radius:6px;border:1px solid var(--border);background:var(--surface);cursor:pointer;transition:background .1s,border-color .1s}
+.opt:hover{background:var(--hovered)}
+.opt.sel{border-color:var(--selected-border);background:var(--selected-bg);box-shadow:inset 0 0 0 1px var(--selected-border)}
+.opt .top{display:flex;gap:8px;align-items:flex-start}
+.radio{width:16px;height:16px;border-radius:50%;border:2px solid var(--border-bold);flex:none;margin-top:2px;background:var(--surface);transition:all .1s}
+.opt.sel .radio{border:5px solid var(--brand)}
+.opt .ttl{font-weight:653;line-height:20px}
+.opt .desc{font-size:12px;line-height:16px;color:var(--text-subtle);margin-top:2px}
+.opt .eff{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}
+.opt .reco{margin-left:auto}
+.compare{width:100%;border-collapse:collapse;font-size:12px}
+.compare th{font-size:12px;color:var(--text-subtle);font-weight:653;text-align:right;padding:4px 8px;border-bottom:2px solid var(--border)}
+.compare th:first-child,.compare td:first-child{text-align:left}
+.compare td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
+.compare tr{cursor:pointer}
+.compare tbody tr:hover td{background:var(--hovered)}
+.compare tr.sel td{background:var(--selected-bg)}
+
+/* --- align -------------------------------------------------------------------------------- */
+.prop{padding:12px;border-radius:6px;border:1px solid var(--border);background:var(--surface);margin-bottom:8px;animation:enter .3s both cubic-bezier(.15,1,.3,1)}
+.prop .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.people{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.person{display:grid;grid-template-columns:32px 1fr auto;gap:8px;align-items:start;padding:8px;border-radius:4px;background:var(--surface-sunken)}
+.person .avatar{width:32px;height:32px;font-size:11px}
+.person .nm{font-weight:653;font-size:14px}
+.person .cm{font-size:12px;line-height:16px;color:var(--text-subtle);margin-top:2px}
+.stance{cursor:pointer;user-select:none}
+.typing{display:inline-flex;gap:3px;padding:4px 0}
+.typing i{width:4px;height:4px;border-radius:50%;background:var(--text-subtlest);animation:bounce 1s infinite}
+.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+@keyframes bounce{0%,80%,100%{opacity:.3}40%{opacity:1}}
+.trade{display:flex;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);align-items:flex-start}
+.trade:last-child{border-bottom:0}
+.trade .ic{color:var(--text-subtle);margin-top:2px}
+.cbars{display:flex;flex-direction:column;gap:12px}
+.cbar .lbl{display:flex;justify-content:space-between;font-size:12px;color:var(--text-subtle);margin-bottom:4px}
+.cbar .track{position:relative;height:16px;border-radius:3px;background:var(--surface-sunken)}
+.cbar .track i{position:absolute;left:0;height:8px;border-radius:2px;transition:width .8s cubic-bezier(.15,1,.3,1)}
+.cbar .track i.cur{top:0;background:var(--danger)}
+.cbar .track i.scn{bottom:0;background:var(--success)}
+
+/* --- decide ------------------------------------------------------------------------------- */
+.reg{width:100%;border-collapse:collapse}
+.reg th{text-align:left;font-size:12px;color:var(--text-subtle);font-weight:653;padding:8px;border-bottom:2px solid var(--border)}
+.reg td{padding:8px;border-bottom:1px solid var(--border);vertical-align:top}
+.reg tbody tr{animation:enter .3s both cubic-bezier(.15,1,.3,1)}
+.reg tbody tr:hover td{background:var(--hovered)}
+.chain{display:flex;align-items:flex-start;margin:8px 0}
+.node{display:flex;flex-direction:column;align-items:center;gap:4px;width:136px;text-align:center}
+.node .c{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--border);background:var(--surface);color:var(--text-subtle);transition:all .3s}
+.node .c.go{border-color:var(--brand);color:var(--brand);box-shadow:0 0 0 4px var(--selected-bg)}
+.node .c.yes{border-color:var(--success);background:var(--success);color:var(--text-inverse)}
+.node .c.sch{border-color:var(--warning);background:var(--warning-bg);color:var(--warning-text)}
+.node .nl{font-size:14px;font-weight:653}
+.node .ns{font-size:12px;color:var(--text-subtlest)}
+.link{flex:1;min-width:24px;height:2px;background:var(--border);position:relative;margin-top:20px;overflow:hidden}
+.link i{position:absolute;inset:0;width:0;background:var(--success);transition:width .5s}
+.sync{font-family:ui-monospace,"Atlassian Mono",Menlo,monospace;font-size:12px;line-height:20px;background:var(--surface-sunken);border-radius:4px;padding:12px;max-height:320px;overflow:auto}
+.sync div{display:flex;gap:8px;animation:enter .25s both}
+.sync .ok{color:var(--success-text)} .sync .sys{color:var(--link)}
+.spinner{width:12px;height:12px;border-radius:50%;border:2px solid var(--border);border-top-color:var(--brand);animation:rot .7s linear infinite;display:inline-block;flex:none;margin-top:4px}
+@keyframes rot{to{transform:rotate(360deg)}}
+.built{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.built .b{padding:12px;border-radius:6px;border:1px solid var(--border)}
+.built .b .h{font-weight:653;display:flex;gap:8px;align-items:center}
+.built .b p{margin:4px 0 0;font-size:12px;line-height:16px;color:var(--text-subtle)}
+@media(max-width:1280px){.built{grid-template-columns:1fr 1fr}}
+.foot{display:flex;justify-content:space-between;align-items:center;margin-top:20px;gap:8px}
+.kbd{font-size:12px;color:var(--text-subtlest)}
+.kbd kbd{font:inherit;border:1px solid var(--border);border-bottom-width:2px;border-radius:3px;padding:0 4px}
+.empty{padding:24px;text-align:center;color:var(--text-subtle)}
+
+/* --- popup (tooltip) and flag ------------------------------------------------------------- */
+#tip{position:fixed;z-index:100;pointer-events:none;max-width:320px;padding:8px 12px;border-radius:6px;background:var(--surface-overlay);color:var(--text);box-shadow:var(--shadow-overlay);font-size:12px;line-height:16px;opacity:0;transition:opacity .1s}
+#tip.on{opacity:1}
+#tip b{font-weight:653}
+.flags{position:fixed;left:24px;bottom:24px;z-index:95;display:flex;flex-direction:column;gap:8px}
+.flag{width:400px;display:flex;gap:12px;padding:16px;border-radius:6px;background:var(--surface-overlay);box-shadow:var(--shadow-overlay);animation:flagin .3s cubic-bezier(.15,1,.3,1)}
+.flag .ic{margin-top:2px}
+.flag .ic.success{color:var(--success)} .flag .ic.info{color:var(--brand)} .flag .ic.warning{color:var(--warning)} .flag .ic.discovery{color:var(--discovery)}
+.flag .t{font-weight:653}
+.flag .d{color:var(--text-subtle);margin-top:4px}
+.flag.out{opacity:0;transform:translateX(-12px);transition:all .2s}
+@keyframes flagin{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}

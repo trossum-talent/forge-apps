@@ -1,0 +1,27 @@
+modules:
+  # Portfolio Impact Studio: one Jira global page (Apps menu), Custom UI.
+  # layout: native lets Jira draw the page title above the app, so the app renders only its content.
+  # A single page with no `pages` or `sections` gets no app sidebar.
+  jira:globalPage:
+    - key: impact-studio-page
+      resource: studio
+      layout: native
+      title: Dependency and resource management
+resources:
+  # Built by `npm run build` from web/ (index.html, styles.css, app.js).
+  - key: studio
+    path: static/studio/build
+permissions:
+  # Demo data only: the app reads and writes nothing in Jira, so it needs no scopes.
+  scopes: []
+  content:
+    # The demo's templates set style="…" attributes (positions, animation delays, data colours).
+    # Forge's default CSP blocks inline styles, so allow them. Scripts stay external: no script exception.
+    styles:
+      - 'unsafe-inline'
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/<your-app-id>

@@ -1,0 +1,6 @@
+node_modules/
+.idea/
+/.forge/
+.env*
+# Build output: run `npm run build` before `forge deploy`.
+static/studio/build/
