@@ -1,0 +1,22 @@
+{
+  "name": "master-plan",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Master Plan: a Forge Custom UI jira:globalPage that plans Focus focus areas and team allocations in person days, with Jira dependencies",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.7.0",
+    "vite": "^6.4.6"
+  },
+  "dependencies": {
+    "@forge/bridge": "7.3.0-next.12",
+    "@forge/resolver": "2.0.2",
+    "react": "^18.2.0",
+    "react-dom": "^18.3.1"
+  }
+}

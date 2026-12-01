@@ -1,0 +1,41 @@
+modules:
+  # The planners' screen: the Integrated Master Plan grid, in person days.
+  jira:globalPage:
+    - key: master-plan-page
+      resource: plan
+      resolver:
+        function: resolver
+      layout: blank
+      title: Master Plan
+      pages:
+        - title: Master Plan
+          route: plan
+        - title: Capacity
+          route: capacity
+        - title: Conflicts
+          route: conflicts
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  # Built by `npm run build` from static/plan/src.
+  - key: plan
+    path: static/plan/build
+    tunnel:
+      port: 3000
+permissions:
+  # Focus and Jira are both reached through the egress below with Basic auth, so no product scopes.
+  scopes: []
+  external:
+    fetch:
+      backend:
+        # Forge has no Focus scope and no Focus module, so the app reaches Focus (and Jira, with the same
+        # credential) as plain egress to the site, with an API token in an encrypted Forge variable.
+        # Demo only, not a supported contract. Replace with your own site.
+        - address: https://your-site.atlassian.net
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/<your-app-id>

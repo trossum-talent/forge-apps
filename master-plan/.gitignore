@@ -1,0 +1,8 @@
+node_modules/
+.idea/
+/.forge/
+.env*
+.DS_Store
+*.log
+# Build output: run `npm run build` before `forge deploy`.
+static/plan/build/
