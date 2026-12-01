@@ -1,0 +1,34 @@
+modules:
+  # Focus graph: a Teamwork Graph style node canvas of this site's Focus hierarchy. Read only.
+  # Without credentials, or when the read fails, the page shows the built-in fictional sample (Acme Outdoor).
+  jira:globalPage:
+    - key: focus-graph-page
+      resource: graph
+      resolver:
+        function: resolver
+      layout: blank
+      title: Focus graph
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  # Built by `npm run build` from page/index.html.
+  - key: graph
+    path: static/build
+permissions:
+  # Forge has no Focus scope, so the resolver calls the site's GraphQL gateway over egress with an API token.
+  # Replace the address with your own site. Add one entry per site the app is installed on.
+  external:
+    fetch:
+      backend:
+        - address: https://your-site.atlassian.net
+  content:
+    # The page sets style="…" attributes (positions, colours). Scripts stay external.
+    styles:
+      - 'unsafe-inline'
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/<your-app-id>

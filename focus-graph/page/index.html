@@ -1,0 +1,1962 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Focus graph</title>
+<!--
+  Focus graph: a node canvas of a site's Focus hierarchy, in the style of a Teamwork Graph explorer
+  (dark grid canvas, mono labels, rounded node cards with a product tile, thin straight edges).
+  In the Forge app it draws the live Focus areas of the site it is installed on. Opened on its own, or when
+  the live read fails, it shows a fictional sample: Acme Outdoor, an invented outdoor gear retailer.
+  Every name, number and date in the sample is made up.
+  Operating model: Strategy > Priority > Theme > Initiative / Project, with the tabs a Focus area carries
+  (Sub-focus areas, Goals, Work, Ideas, Funds, Asks, Risks). Ideas are Jira Product Discovery ideas, shown
+  apart from delivery work and linked to the work items that deliver them.
+  Object types: the Teamwork Graph API object types (developer.atlassian.com, Teamwork Graph API reference),
+  plus Focus objects that are only reachable through the Focus APIs (Asks, Risks, Funds, Organisations,
+  Strategic events, Plans, Milestones).
+  Relationship names that appear verbatim in the Teamwork Graph relationship reference are marked "documented";
+  other names are illustrative; Focus API links are drawn dashed.
+-->
+<style>
+:root{
+  --sans:"Atlassian Sans",ui-sans-serif,-apple-system,"system-ui","Segoe UI",Ubuntu,"Helvetica Neue",sans-serif;
+  --mono:"Atlassian Mono",ui-monospace,Menlo,"Segoe UI Mono","Ubuntu Mono",monospace;
+  --green:#22a06b; --fund:#2abb7f; --yellow:#e2b203; --red:#e2483d; --none:#8c8f97;
+}
+html[data-theme=dark]{
+  --bg:#111213; --canvas:#111213; --grid-minor:rgba(255,255,255,.035); --grid-major:rgba(255,255,255,.085);
+  --node-bg:#101214; --node-border:#3d3f43; --node-text:#dddee1; --tint:13%;
+  --text:#cecfd2; --subtle:#a9abaf; --subtlest:#8c8f97;
+  --panel:#18191a; --panel-border:#2e3033; --hover:#26272a; --chip:#242528;
+  --edge:#b7b9be; --edge-op:.26; --edge-hi-op:.85;
+  --sel:#4688ec; --sel-bg:rgba(70,136,236,.16); --sel-text:#8fb8f6;
+  --shadow:0 8px 24px rgba(0,0,0,.45);
+}
+html[data-theme=light]{
+  --bg:#ffffff; --canvas:#f8f8f8; --grid-minor:rgba(11,18,14,.045); --grid-major:rgba(11,18,14,.10);
+  --node-bg:#ffffff; --node-border:#dddee1; --node-text:#292a2e; --tint:9%;
+  --text:#292a2e; --subtle:#505258; --subtlest:#6b6e76;
+  --panel:#ffffff; --panel-border:#dddee1; --hover:#f0f1f2; --chip:#f0f1f2;
+  --edge:#6b6e76; --edge-op:.32; --edge-hi-op:.9;
+  --sel:#1868db; --sel-bg:#e9f2fe; --sel-text:#1558bc;
+  --shadow:0 8px 24px rgba(30,31,33,.14);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.42 var(--sans);overflow:hidden}
+button{font:inherit;color:inherit}
+/* ---------- top bar ---------- */
+.top{position:fixed;inset:0 0 auto 0;height:56px;display:flex;align-items:center;gap:16px;padding:0 16px;
+  border-bottom:1px solid var(--panel-border);background:var(--bg);z-index:20}
+.brand{display:flex;align-items:center;gap:8px;font-size:16px;color:var(--text);white-space:nowrap}
+.brand svg{flex:none}
+.crumb{color:var(--subtlest);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumb b{color:var(--text);font-weight:500}
+.spacer{flex:1}
+.search{position:relative;width:280px}
+.search input{width:100%;height:32px;border-radius:8px;border:1px solid var(--panel-border);background:var(--chip);color:var(--text);
+  padding:0 10px 0 30px;font:13px var(--sans);outline:none}
+.search input:focus{border-color:var(--sel)}
+.search svg{position:absolute;left:9px;top:9px;opacity:.6}
+.iconbtn{height:32px;min-width:32px;border-radius:8px;border:1px solid var(--panel-border);background:transparent;display:inline-flex;
+  align-items:center;justify-content:center;gap:6px;padding:0 8px;cursor:pointer;color:var(--subtle);font-size:13px}
+.iconbtn:hover{background:var(--hover);color:var(--text)}
+.viewing{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:12px;background:var(--chip);
+  font:12px var(--mono);color:var(--subtle)}
+.viewing b{color:var(--text);font-weight:400}
+/* ---------- canvas ---------- */
+#canvas{position:fixed;inset:56px 0 0 0;background:var(--canvas);overflow:hidden;cursor:grab;touch-action:none}
+#canvas.panning{cursor:grabbing}
+#grid{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+#edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
+#edges path{fill:none;stroke:var(--edge);stroke-width:1.2;opacity:var(--edge-op);transition:opacity .15s}
+#edges path.focusapi{stroke-dasharray:5 4}
+#edges path.hi{opacity:var(--edge-hi-op);stroke:var(--sel);stroke-width:1.6}
+#edges path.dim{opacity:.07}
+#edges path.hit{stroke:transparent;stroke-width:10;opacity:1;pointer-events:stroke;cursor:help}
+#labels{position:absolute;left:0;top:0}
+.elabel{position:absolute;transform:translate(-50%,-50%);font:10.5px var(--mono);color:var(--sel-text);background:var(--canvas);
+  padding:1px 6px;border-radius:6px;border:1px solid var(--panel-border);white-space:nowrap;pointer-events:none}
+.elabel.fapi{border-style:dashed}
+/* ---------- nodes ---------- */
+.node{position:absolute;left:0;top:0;display:flex;align-items:flex-start;gap:8px;width:max-content;max-width:210px;padding:8px 10px;
+  background:var(--node-bg);border:1px solid var(--node-border);border-radius:10px;color:var(--node-text);
+  font:12px/1.3 var(--mono);cursor:pointer;user-select:none;white-space:normal;will-change:transform;
+  transition:border-color .12s,background-color .12s,opacity .15s,box-shadow .12s}
+.node:hover{border-color:var(--subtlest)}
+.node.sel,.node.fa.sel{border-color:var(--sel);background:linear-gradient(var(--sel-bg),var(--sel-bg)),var(--node-bg);color:var(--sel-text);box-shadow:0 0 0 3px color-mix(in srgb,var(--sel) 25%,transparent)}
+.node.dim{color:var(--subtlest);border-color:var(--panel-border)}
+.node.dim .tile,.node.dim .avatar,.node.dim .hpill{opacity:.3}
+.node.hl{border-color:var(--sel)}
+.node.pop{animation:pop .35s ease-out}
+@keyframes pop{from{opacity:0}to{opacity:1}}
+.node .tile{flex:none;width:16px;height:16px;border-radius:4px;display:flex;align-items:center;justify-content:center;margin-top:0}
+.node .tile svg{width:12px;height:12px}
+.node .avatar{flex:none;width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font:600 8.5px var(--sans);color:#fff;margin-top:-1px}
+.node .lbl{min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* people: pills, as on teamworkgraph.com */
+.node.person{border-radius:999px;padding:4px 12px 4px 4px;align-items:center}
+.node.person .avatar{margin:0}
+/* overflow bundle */
+.node.more-node{border-style:dashed;border-radius:999px;padding:5px 12px;color:var(--subtle);align-items:center}
+.node.more-node:hover{color:var(--text);border-color:var(--sel)}
+/* category nodes: progressive disclosure on the canvas */
+.node.cat-node{border-radius:999px;padding:4px 10px 4px 4px;align-items:center;gap:6px;font:500 12px var(--sans);color:var(--subtle);
+  border-style:dashed}
+.node.cat-node .tile{width:20px;height:20px;border-radius:999px}
+.node.cat-node .tile svg{width:12px;height:12px}
+.node.cat-node .cnt{font:11px var(--mono);color:var(--subtlest);background:var(--chip);border-radius:8px;padding:0 6px}
+.node.cat-node:hover{border-style:solid;border-color:var(--sel);color:var(--text);background:linear-gradient(var(--sel-bg),var(--sel-bg)),var(--node-bg)}
+/* focus areas: richer cards */
+.node.fa{flex-direction:column;align-items:stretch;gap:6px;width:224px;max-width:none;padding:10px 12px;border-radius:12px;
+  font:600 13px/1.3 var(--sans);border-width:1px}
+.node.fa{background:linear-gradient(color-mix(in srgb,var(--hc) var(--tint),transparent),color-mix(in srgb,var(--hc) var(--tint),transparent)),var(--node-bg);
+  border-color:color-mix(in srgb,var(--hc) 35%,var(--node-border))}
+.node.fa.h-none{background:var(--node-bg);border-color:var(--node-border)}
+.node.fa .row{display:flex;align-items:center;gap:6px}
+.node.fa .lvl{font:500 11px var(--sans);color:var(--subtle);flex:1}
+.node.fa .tile{width:20px;height:20px;border-radius:5px}
+.node.fa .tile svg{width:13px;height:13px}
+.node.fa .hpill{display:inline-flex;align-items:center;gap:4px;font:500 11px var(--sans);padding:0 6px;height:18px;border-radius:4px}
+.node.fa .hpill i{width:6px;height:6px;border-radius:50%}
+.node.fa .name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.node.fa .meta{display:flex;align-items:center;gap:6px;font:400 11px var(--sans);color:var(--subtlest)}
+.node.fa .meta .av{flex:none;width:16px;height:16px;border-radius:50%;font:600 7.5px/16px var(--sans);color:#fff;text-align:center}
+.node.fa .meta .sp{flex:1}
+.node.fa.sel .lvl,.node.fa.sel .meta{color:var(--sel-text)}
+.node.root{width:264px;padding:14px 16px;border-radius:14px;font-size:15px}
+.node.fa.d1{width:236px}
+/* zoom levels: less text when zoomed out */
+#canvas.z-mid .node.fa .meta,#canvas.z-mid .node.fa .lvl{display:none}
+#canvas.z-mid .node .lbl,#canvas.z-mid .node.fa .name{-webkit-line-clamp:1}
+#canvas.z-far .node:not(.fa) .lbl,#canvas.z-far .node:not(.fa) .txt{display:none}
+#canvas.z-far .node:not(.fa){padding:5px}
+#canvas.z-far .node.fa .row:first-child{display:none}
+/* category pills on theme and initiative cards (instead of radial category nodes) */
+.node.fa .pills{display:flex;flex-wrap:wrap;gap:4px;margin-top:1px}
+.node.root .pills{gap:5px}
+.node.root .pill{height:22px;font-size:12px}
+.node.fa .pill{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px 0 3px;border-radius:999px;border:1px solid var(--panel-border);
+  background:var(--chip);font:500 11px var(--sans);color:var(--subtle);cursor:pointer}
+.node.fa .pill .dot{width:14px;height:14px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.node.fa .pill .dot svg{width:9px;height:9px}
+.node.fa .pill b{font:400 11px var(--mono);color:var(--subtlest)}
+.node.fa .pill:hover,.node.fa .pill.on{border-color:var(--sel);color:var(--text)}
+#canvas.z-far .node.fa .pills{display:none}
+/* focus mode: what is outside the active lineage steps back (content fades, the card stays opaque) */
+.node.faded{border-color:var(--panel-border);box-shadow:none}
+.node.faded > *{opacity:.32}
+#edges path.faded{opacity:.05}
+/* category popover */
+#pops{position:absolute;left:0;top:0}
+.fpop{position:absolute;width:340px;background:var(--panel);border:1px solid var(--panel-border);border-radius:12px;box-shadow:var(--shadow);
+  font:12px var(--sans);color:var(--text);cursor:default;overflow:hidden}
+.fpop .ph{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--panel-border);font-weight:600}
+.fpop .ph .tile{width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.fpop .ph .tile svg{width:11px;height:11px}
+.fpop .ph .sp{flex:1}
+.fpop .ph .x{border:0;background:transparent;color:var(--subtle);cursor:pointer;font-size:15px;line-height:1;padding:2px 4px;border-radius:4px}
+.fpop .ph .x:hover{background:var(--hover);color:var(--text)}
+.fpop .pseg{padding:6px 10px 0}
+.fpop .pl{max-height:220px;overflow:auto;padding:4px}
+.fpop .pi{display:flex;align-items:flex-start;gap:8px;width:100%;padding:6px;border:0;border-radius:6px;background:transparent;color:var(--text);
+  font:12px var(--mono);text-align:left;cursor:pointer}
+.fpop .pi:hover{background:var(--hover)}
+.fpop .pi .tile{flex:none;width:16px;height:16px;border-radius:4px;display:flex;align-items:center;justify-content:center}
+.fpop .pi .tile svg{width:11px;height:11px}
+.fpop .pi .nm{flex:1;min-width:0;white-space:normal;overflow-wrap:break-word;word-wrap:break-word;line-height:1.35}
+.fpop .pi .v,.fpop .pi .go{padding-top:1px}
+.fpop .pi .v{font:11px var(--mono);color:var(--fund);white-space:nowrap}
+.fpop .pi.on{color:var(--sel-text)}
+.fpop .pi .tg{display:block;font:11px var(--sans);color:var(--subtle);white-space:normal;overflow-wrap:break-word;margin-top:2px}
+.fpop .pi .go{flex:none;font:500 11px var(--sans);color:var(--sel-text)}
+.node.flash{animation:flash 1.2s ease-out}
+@keyframes flash{0%,40%{box-shadow:0 0 0 6px color-mix(in srgb,var(--sel) 45%,transparent)}100%{box-shadow:0 0 0 3px color-mix(in srgb,var(--sel) 25%,transparent)}}
+.fpop .pf{display:flex;padding:6px 10px 8px;border-top:1px solid var(--panel-border)}
+.fpop .pf button{flex:1;height:26px;border-radius:6px;border:1px solid var(--panel-border);background:transparent;color:var(--subtle);font:500 12px var(--sans);cursor:pointer}
+.fpop .pf button:hover{border-color:var(--sel);color:var(--text)}
+.node .pin{position:absolute;right:-5px;top:-5px;width:12px;height:12px;border-radius:50%;background:var(--subtlest);
+  border:2px solid var(--canvas);display:none}
+.node.pinned .pin{display:block}
+.node .more{position:absolute;right:-7px;bottom:-7px;min-width:16px;height:16px;border-radius:8px;padding:0 4px;
+  background:var(--chip);border:1px solid var(--node-border);font:9.5px/14px var(--mono);color:var(--subtle);text-align:center}
+/* ---------- floating panels ---------- */
+.panel{position:absolute;background:var(--panel);border:1px solid var(--panel-border);border-radius:12px;box-shadow:var(--shadow);z-index:10}
+#side{left:16px;top:16px;bottom:16px;width:288px;display:flex;flex-direction:column;overflow:hidden}
+.side-head{padding:14px 14px 10px;border-bottom:1px solid var(--panel-border)}
+.side-head .lbl{font-size:11px;color:var(--subtlest);text-transform:none;margin-bottom:6px}
+.chip{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;background:var(--chip);font:12px/1.3 var(--mono);color:var(--text)}
+.chip .tile{flex:none;width:18px;height:18px;border-radius:4px;display:flex;align-items:center;justify-content:center}
+.chip .tile svg{width:12px;height:12px}
+.side-scroll{overflow:auto;flex:1;padding:6px 8px 12px}
+.tabs{display:flex;gap:4px;padding:8px 8px 0}
+.tab{flex:1;height:30px;border:0;border-radius:8px;background:transparent;cursor:pointer;color:var(--subtle);font-size:13px;font-weight:500}
+.tab:hover{background:var(--hover);color:var(--text)}
+.tab.on{background:var(--sel-bg);color:var(--sel-text)}
+.pane[hidden]{display:none}
+.sec{font-size:11px;font-weight:600;color:var(--subtlest);padding:12px 6px 6px;display:flex;align-items:center;justify-content:space-between}
+.sec .note{font-weight:400}
+.cat{width:100%;display:flex;align-items:center;gap:10px;padding:7px 8px;border:0;border-radius:8px;background:transparent;cursor:pointer;text-align:left}
+.cat:hover{background:var(--hover)}
+.cat.on{background:var(--sel-bg);color:var(--sel-text)}
+.cat[disabled]{opacity:.4;cursor:default;background:transparent}
+.cat .tile{flex:none;width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center}
+.cat .tile svg{width:14px;height:14px}
+.cat .name{flex:1;font-size:14px}
+.cat .src{font:10px var(--mono);color:var(--subtlest);display:block;margin-top:1px}
+.cat.on .src{color:var(--sel-text);opacity:.75}
+.cat .count{font:11px var(--mono);color:var(--subtle);background:var(--chip);border-radius:8px;padding:1px 7px}
+.cat.on .count{background:var(--sel);color:#fff}
+.hint{font-size:12px;color:var(--subtlest);padding:4px 8px 8px}
+.cov{padding:4px 8px 8px}
+.cov .bar{height:6px;border-radius:3px;background:var(--chip);overflow:hidden;margin:6px 0 8px}
+.cov .bar i{display:block;height:100%;background:var(--sel);border-radius:3px;transition:width .3s}
+.cov .row{display:flex;justify-content:space-between;font-size:12px;color:var(--subtle)}
+.seg{display:inline-flex;background:var(--chip);border-radius:8px;padding:2px;gap:2px}
+.seg button{border:0;background:transparent;height:24px;padding:0 10px;border-radius:6px;cursor:pointer;font-size:12px;color:var(--subtle)}
+.seg button.on{background:var(--panel);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.fsum{margin:0 8px 8px 42px;font-size:12px;color:var(--subtle);display:flex;flex-direction:column;gap:6px}
+.fsum b{color:var(--text);font-weight:500}
+.brk{border-top:1px solid var(--panel-border);padding:10px 0}
+.brk .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:12px;color:var(--subtlest);font-weight:600}
+.brk .r{display:grid;grid-template-columns:62px 1fr 60px;gap:8px;align-items:center;font:11px var(--mono);color:var(--subtle);padding:2px 0}
+.brk .b{height:8px;border-radius:2px;background:var(--chip);overflow:hidden}
+.brk .b i{display:block;height:100%;background:var(--fund);border-radius:2px}
+.brk .b i.fc{background:repeating-linear-gradient(45deg,var(--fund) 0 3px,transparent 3px 6px)}
+.brk .r .v{text-align:right;color:var(--text)}
+.brk .tot{display:flex;justify-content:space-between;font-size:12px;color:var(--subtle);padding-top:6px;margin-top:4px;border-top:1px dashed var(--panel-border)}
+.brk .key{display:flex;gap:12px;font-size:11px;color:var(--subtlest);margin-top:6px}
+.brk .key i{display:inline-block;width:10px;height:8px;border-radius:2px;background:var(--fund);vertical-align:0;margin-right:4px}
+.brk .key i.fc{background:repeating-linear-gradient(45deg,var(--fund) 0 3px,transparent 3px 6px)}
+.node .st,.fpop .pi .st,.d-head .st{display:inline-flex;align-items:center;gap:4px;font:500 10.5px var(--sans);padding:0 5px;height:16px;border-radius:4px;margin-top:3px;
+  background:color-mix(in srgb,var(--sc) 18%,transparent);color:var(--text);white-space:nowrap}
+.node .st i,.fpop .pi .st i,.d-head .st i{width:6px;height:6px;border-radius:50%;background:var(--sc)}
+.d-head .st{font-size:11.5px;height:20px;margin-top:6px}
+.node.has-st{border-color:color-mix(in srgb,var(--sc) 45%,var(--node-border));
+  background:linear-gradient(color-mix(in srgb,var(--sc) var(--tint),transparent),color-mix(in srgb,var(--sc) var(--tint),transparent)),var(--node-bg)}
+.node .txt{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+#canvas.z-far .node .st{display:none}
+.node.fa .pill .sd{width:6px;height:6px;border-radius:50%;margin-left:-1px}
+.node.fa .pill.roi b{color:var(--sc)}
+.fpop .roi{padding:8px 10px;font-size:12px;color:var(--subtle)}
+.fpop .roi .big{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}
+.fpop .roi .big b{font:600 22px var(--sans);color:var(--sc)}
+.fpop .roi table{width:100%;border-collapse:collapse;font:11px var(--mono)}
+.fpop .roi th{font:600 11px var(--sans);color:var(--subtlest);text-align:right;padding:3px 0}
+.fpop .roi th:first-child,.fpop .roi td:first-child{text-align:left}
+.fpop .roi td{text-align:right;padding:3px 0;color:var(--text)}
+.fpop .roi tr.tot td{border-top:1px dashed var(--panel-border);font-weight:600}
+.fpop .roi .neg{color:var(--red)} .fpop .roi .pos{color:var(--green)}
+.fpop .roi .cmp{display:grid;grid-template-columns:62px 1fr;gap:4px 8px;align-items:center;margin:10px 0 6px;font-size:11px}
+.fpop .roi .cmp .b{height:8px;border-radius:2px;background:var(--chip);overflow:hidden}
+.fpop .roi .cmp .b i{display:block;height:100%;border-radius:2px}
+.fpop .roi .note{font-size:11px;color:var(--subtlest);margin-top:6px}
+.node .val{display:block;font:11px var(--mono);color:var(--fund);margin-top:2px;white-space:nowrap}
+.btn{height:30px;border-radius:8px;border:1px solid var(--panel-border);background:var(--chip);cursor:pointer;padding:0 10px;font-size:13px}
+.btn:hover{background:var(--hover)}
+.btn.primary{background:var(--sel);border-color:var(--sel);color:#fff}
+.btn.primary:hover{filter:brightness(1.08)}
+.grp{margin-top:2px}
+.grp>summary{list-style:none;display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:13px}
+.grp>summary::-webkit-details-marker{display:none}
+.grp>summary:hover{background:var(--hover)}
+.grp>summary .sw{width:10px;height:10px;border-radius:3px}
+.grp>summary .n{margin-left:auto;font:11px var(--mono);color:var(--subtlest)}
+.grp>summary .chev{transition:transform .15s;opacity:.6}
+.grp[open]>summary .chev{transform:rotate(90deg)}
+.otype{display:flex;align-items:center;gap:8px;padding:4px 8px 4px 24px;border-radius:6px;cursor:pointer;font:12px var(--mono);color:var(--subtle)}
+.otype:hover{background:var(--hover);color:var(--text)}
+.otype .tile{flex:none;width:16px;height:16px;border-radius:4px;display:flex;align-items:center;justify-content:center}
+.otype .tile svg{width:11px;height:11px}
+.otype .c{margin-left:auto;font-size:11px;color:var(--subtlest)}
+.otype.zero{opacity:.45}
+.otype.off{text-decoration:line-through;opacity:.4}
+/* ---------- detail panel ---------- */
+#detail{right:16px;top:16px;width:330px;max-height:calc(100% - 120px);display:none;flex-direction:column;overflow:hidden}
+#detail.open{display:flex}
+.d-head{padding:14px 14px 12px;border-bottom:1px solid var(--panel-border);display:flex;gap:10px;align-items:flex-start}
+.d-head .tile{flex:none;width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center}
+.d-head .tile svg{width:18px;height:18px}
+.d-head .t{font:11px var(--mono);color:var(--subtlest)}
+.d-head h2{margin:2px 0 0;font-size:16px;font-weight:600;line-height:1.3;color:var(--text)}
+.d-head .x{margin-left:auto;flex:none}
+.d-body{overflow:auto;padding:4px 14px 14px}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;font-size:13px;padding:10px 0}
+.kv dt{color:var(--subtlest)}
+.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.kv code{font:11px var(--mono);color:var(--subtle)}
+.kv a{color:var(--sel-text);text-decoration:none}
+.kv a:hover{text-decoration:underline}
+.kv .sepr{color:var(--subtlest)}
+.kv .sublist{display:flex;flex-direction:column;gap:3px}
+.kv .ari summary{cursor:pointer;color:var(--subtle);font-size:12px}
+.kv .ari code{display:block;margin-top:4px}
+.loz{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500;padding:0 6px;border-radius:4px;height:20px}
+.loz i{width:7px;height:7px;border-radius:50%}
+.badge{font:10px var(--mono);border:1px solid var(--panel-border);border-radius:4px;padding:0 5px;color:var(--subtle);white-space:nowrap}
+.badge.doc{color:var(--green);border-color:color-mix(in srgb,var(--green) 45%,transparent)}
+.badge.fapi{border-style:dashed}
+.d-actions{display:flex;gap:6px;flex-wrap:wrap;padding:4px 0 10px}
+.rels{border-top:1px solid var(--panel-border);padding-top:8px}
+.rels h3{font-size:12px;color:var(--subtlest);font-weight:600;margin:4px 0 6px}
+.rel{display:flex;gap:8px;align-items:flex-start;padding:6px;border-radius:8px;cursor:pointer}
+.rel:hover{background:var(--hover)}
+.rel .tile{flex:none;width:16px;height:16px;border-radius:4px;display:flex;align-items:center;justify-content:center;margin-top:2px}
+.rel .tile svg{width:11px;height:11px}
+.rel .rt{font:10.5px var(--mono);color:var(--subtlest);display:block}
+.rel .rn{font-size:13px;color:var(--text)}
+/* ---------- bottom widgets ---------- */
+#zoom{right:16px;bottom:16px;display:flex;flex-direction:column;padding:4px;gap:2px}
+#zoom button{width:32px;height:32px;border:0;border-radius:8px;background:transparent;cursor:pointer;color:var(--subtle);display:flex;align-items:center;justify-content:center}
+#zoom button:hover{background:var(--hover);color:var(--text)}
+#legend{left:320px;bottom:16px;padding:8px 12px;display:flex;gap:16px;align-items:center;font-size:12px;color:var(--subtle);flex-wrap:wrap;max-width:calc(100% - 400px)}
+#legend .li{display:flex;align-items:center;gap:6px;white-space:nowrap}
+#legend svg{flex:none}
+#legend .dot{width:8px;height:8px;border-radius:50%}
+#stats{font:11px var(--mono);color:var(--subtlest)}
+#tip{position:fixed;z-index:50;pointer-events:none;background:var(--panel);border:1px solid var(--panel-border);border-radius:8px;
+  box-shadow:var(--shadow);padding:6px 8px;font:11px var(--mono);color:var(--text);display:none;max-width:340px}
+#tip .s{color:var(--subtlest);display:block;margin-top:2px}
+.fpop .pi .st{display:flex;width:max-content}
+#fundsBtn svg{width:14px;height:14px}
+#fundsBtn.off{color:var(--subtlest)}
+#fundsBtn.off span{text-decoration:line-through}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+      <circle cx="3" cy="3" r="1.6"/><circle cx="13" cy="3" r="1.6"/><circle cx="3" cy="13" r="1.6"/><circle cx="13" cy="13" r="1.6"/>
+      <path d="M4.3 4.3l2.6 2.6M11.7 4.3L9.1 6.9M4.3 11.7l2.6-2.6M11.7 11.7L9.1 9.1"/><circle cx="8" cy="8" r="1.4"/></svg>
+    <span>Focus graph: <b style="font-weight:500" id="rootTitle">Acme Outdoor Strategy 2026 to 2028</b></span>
+  </div>
+  <button class="iconbtn" id="homeBtn" title="Back to the top level (H)" aria-label="Home">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2.5 7.5L8 2.5l5.5 5v6h-3.5V10h-4v3.5H2.5z"/></svg></button>
+  <div class="crumb" id="crumb"></div>
+  <div class="spacer"></div>
+  <label class="search">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.8"/><path d="M10.5 10.5L14 14"/></svg>
+    <input id="q" placeholder="Search the graph" autocomplete="off">
+  </label>
+  <span class="viewing" id="viewing">Viewing as: <b>Demo planner</b></span>
+  <button class="iconbtn" id="fundsBtn" title="Show or hide Funds and ROI (M)"></button>
+  <button class="iconbtn" id="themeBtn" title="Switch light / dark (T)"></button>
+</header>
+
+<main id="canvas">
+  <svg id="grid">
+    <defs>
+      <pattern id="gMinor" width="20" height="20" patternUnits="userSpaceOnUse">
+        <path d="M20 0H0V20" fill="none" stroke="var(--grid-minor)" stroke-width="1"/>
+      </pattern>
+      <pattern id="gMajor" width="100" height="100" patternUnits="userSpaceOnUse">
+        <rect width="100" height="100" fill="url(#gMinor)"/>
+        <path d="M100 0H0V100" fill="none" stroke="var(--grid-major)" stroke-width="1" stroke-dasharray="4 4"/>
+      </pattern>
+    </defs>
+    <rect width="100%" height="100%" fill="url(#gMajor)"/>
+  </svg>
+
+  <div id="world">
+    <svg id="edges"></svg>
+    <div id="labels"></div>
+    <div id="nodes"></div>
+    <div id="pops"></div>
+  </div>
+
+  <!-- EntityCategorySidebar -->
+  <aside class="panel" id="side" aria-label="Entity categories">
+    <div class="side-head">
+      <div class="lbl">Connected to</div>
+      <div class="chip" id="selChip"></div>
+    </div>
+    <div class="tabs" role="tablist">
+      <button class="tab on" data-pane="paneCats" role="tab">Connected</button>
+      <button class="tab" data-pane="paneObjs" role="tab">Objects <span id="covNote"></span></button>
+    </div>
+    <div class="side-scroll">
+      <div class="pane" id="paneCats"><div id="cats"></div></div>
+      <div class="pane" id="paneObjs" hidden>
+        <div class="sec">Teamwork Graph object types</div>
+        <div class="cov">
+          <div class="bar"><i id="covBar"></i></div>
+          <div class="row"><span id="covTxt"></span><button class="btn" id="revealBtn" title="Expand the graph until every object type is on the canvas">Reveal all types</button></div>
+        </div>
+        <div id="catalog"></div>
+      </div>
+    </div>
+  </aside>
+
+  <aside class="panel" id="detail" aria-label="Details"></aside>
+
+  <div class="panel" id="legend">
+    <span class="li"><svg width="26" height="8"><path d="M1 4H25" stroke="var(--edge)" stroke-width="1.4"/></svg>Teamwork Graph relationship</span>
+    <span class="li"><svg width="26" height="8"><path d="M1 4H25" stroke="var(--edge)" stroke-width="1.4" stroke-dasharray="5 4"/></svg>Focus API link (not in Teamwork Graph)</span>
+    <span class="li"><i class="dot" style="background:var(--green)"></i>On track</span>
+    <span class="li"><i class="dot" style="background:var(--yellow)"></i>At risk</span>
+    <span class="li"><i class="dot" style="background:var(--red)"></i>Off track</span>
+    <span id="stats"></span>
+  </div>
+
+  <div class="panel" id="zoom">
+    <button id="zIn" title="Zoom in (+)"><svg width="14" height="14" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.6"><path d="M8 3v10M3 8h10"/></svg></button>
+    <button id="zOut" title="Zoom out (-)"><svg width="14" height="14" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.6"><path d="M3 8h10"/></svg></button>
+    <button id="zFit" title="Fit to screen (F)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>
+    <button id="zReset" title="Reset to the strategy view (R)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a5 5 0 1 0 1.5-3.5"/><path d="M4 2v3h3"/><circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none"/></svg></button>
+    <button id="zLayout" title="Re-run layout and unpin all (L)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13 8a5 5 0 1 1-1.5-3.5"/><path d="M12 2v3H9"/></svg></button>
+  </div>
+</main>
+<div id="tip"></div>
+
+<script>
+/* =====================================================================================
+   1. Products, glyphs and the object type registry
+   ===================================================================================== */
+const PRODUCTS = {
+  focus:      {label:'Focus',                         color:'#6e5dc6'},
+  focusapi:   {label:'Focus API only (not in Teamwork Graph)', color:'#8a63b8'},
+  atlassian:  {label:'Atlassian Home and platform',   color:'#a97a00'},
+  jira:       {label:'Jira',                          color:'#1868db'},
+  confluence: {label:'Confluence',                    color:'#4c6b9f'},
+  loom:       {label:'Loom',                          color:'#c2438f'},
+  compass:    {label:'Compass',                       color:'#0f7c86'},
+  opsgenie:   {label:'Opsgenie',                      color:'#d16200'},
+  external:   {label:'External (connectors)',         color:'#5d6068'},
+  other:      {label:'Talent, Assets, inferred',      color:'#8b6a3d'},
+};
+
+const G = {
+  target:'<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.8" fill="#fff"/>',
+  proposal:'<path d="M4 2.5h5l3 3v8H4z"/><path d="M6.3 9.7l2-2 2 2M8.3 7.7v4"/>',
+  ask:'<path d="M3 3.5h10v7H8l-3 2.5v-2.5H3z"/><path d="M7 6a1.2 1.2 0 1 1 1.6 1.1c-.4.2-.6.4-.6.8"/>',
+  risk:'<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.5v3M8 11.3v.1"/>',
+  money:'<rect x="2" y="4.5" width="12" height="7" rx="1"/><circle cx="8" cy="8" r="1.7"/>',
+  benefit:'<path d="M2.5 12l4-4 2.5 2.5L13.5 6"/><path d="M10.5 6h3v3"/>',
+  org:'<path d="M3 13.5V3h6v10.5M9 6.5h4v7M2 13.5h12"/><path d="M5 5.5h2M5 8h2M5 10.5h2"/>',
+  event:'<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/><circle cx="8" cy="10" r="1" fill="#fff"/>',
+  calendar:'<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/>',
+  plan:'<rect x="2" y="3" width="7" height="2.5" rx="1"/><rect x="5" y="6.8" width="9" height="2.5" rx="1"/><rect x="3" y="10.5" width="5" height="2.5" rx="1"/>',
+  milestone:'<path d="M8 2.5l5.5 5.5L8 13.5 2.5 8z"/>',
+  flag:'<path d="M4 14V2.5M4 3h8l-2 2.5L12 8H4"/>',
+  update:'<path d="M3 3.5h10v7H6.5L4 13v-2.5H3z"/><path d="M5.5 6.5h5M5.5 8.5h3"/>',
+  comment:'<path d="M3 3.5h10v7H6.5L4 13v-2.5H3z"/>',
+  tag:'<path d="M2.5 2.5h5.5l5.5 5.5-5.5 5.5-5.5-5.5z"/><circle cx="5.5" cy="5.5" r=".8" fill="#fff"/>',
+  project:'<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5 6h6M5 8.5h4M5 11h5"/>',
+  people:'<circle cx="6" cy="5.5" r="2"/><path d="M2.5 13c0-2.2 1.6-3.5 3.5-3.5s3.5 1.3 3.5 3.5"/><circle cx="11" cy="6" r="1.6"/><path d="M10.5 9.6c1.8 0 3 1.2 3 3.2"/>',
+  person:'<circle cx="8" cy="5.5" r="2.5"/><path d="M3.5 13.5c0-2.6 2-4.2 4.5-4.2s4.5 1.6 4.5 4.2"/>',
+  field:'<rect x="2.5" y="4" width="11" height="8" rx="1.5"/><path d="M5 8h6"/>',
+  type:'<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>',
+  group:'<circle cx="8" cy="8" r="5.5"/><circle cx="6.3" cy="7" r="1.2"/><circle cx="9.7" cy="7" r="1.2"/><path d="M5.5 10.5h5"/>',
+  component:'<path d="M8 2l5.5 3v6L8 14l-5.5-3V5z"/><path d="M2.5 5L8 8l5.5-3M8 8v6"/>',
+  link:'<path d="M6.5 9.5l3-3"/><path d="M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1a2.5 2.5 0 0 1-3.5-3.5l1-1"/>',
+  scorecard:'<rect x="3" y="2.5" width="10" height="11" rx="1.5"/><path d="M5.5 6l1 1 2-2M5.5 10l1 1 2-2M10 6.5h1M10 10.5h1"/>',
+  blog:'<path d="M4 2.5h8v11H4z"/><path d="M6 5.5h4M6 8h4M6 10.5h2"/>',
+  page:'<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>',
+  database:'<ellipse cx="8" cy="4" rx="5" ry="1.8"/><path d="M3 4v8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V4M3 8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8"/>',
+  embed:'<path d="M5.5 5L2.5 8l3 3M10.5 5l3 3-3 3"/>',
+  space:'<path d="M2.5 6L8 2.5 13.5 6v7.5h-11z"/><path d="M6.5 13.5v-4h3v4"/>',
+  whiteboard:'<rect x="2" y="3" width="12" height="8.5" rx="1"/><path d="M4.5 9c1-2 2-2 3-.5s2 1.5 3.5-1.5M6 14l2-2.5 2 2.5"/>',
+  branch:'<circle cx="5" cy="3.8" r="1.5"/><circle cx="5" cy="12.2" r="1.5"/><circle cx="11" cy="5.5" r="1.5"/><path d="M5 5.3v5.4M11 7c0 2.5-6 2-6 3.7"/>',
+  build:'<circle cx="8" cy="8" r="2"/><path d="M8 2v2M8 12v2M2 8h2M12 8h2M3.8 3.8l1.4 1.4M10.8 10.8l1.4 1.4M3.8 12.2l1.4-1.4M10.8 5.2l1.4-1.4"/>',
+  commit:'<circle cx="8" cy="8" r="2.5"/><path d="M1.5 8h4M10.5 8h4"/>',
+  conversation:'<path d="M2.5 3h8v5.5H6L3.8 10.5V8.5H2.5z"/><path d="M10.5 6h3v5.5h-1.2v2l-2.3-2H7.5v-1.5"/>',
+  contact:'<rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="6" cy="7" r="1.5"/><path d="M3.8 11c.4-1.3 1.2-1.8 2.2-1.8s1.8.5 2.2 1.8M10 6.5h2M10 9h2"/>',
+  category:'<path d="M2 4.5h4.5L8 6h6v7H2z"/>',
+  dashboard:'<path d="M3 13V9M6.5 13V5M10 13V7.5M13.5 13V3"/>',
+  table:'<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M2.5 6.5h11M2.5 10h11M6.5 3v10"/>',
+  deal:'<circle cx="8" cy="8" r="5.5"/><path d="M9.8 6c-.4-.6-1-.9-1.8-.9-1 0-1.7.5-1.7 1.3 0 1.8 3.6 1 3.6 2.9 0 .8-.8 1.4-1.9 1.4-.9 0-1.6-.4-2-1M8 4v1.1M8 11.6v.9"/>',
+  rocket:'<path d="M8 2c2.5 1.8 3.5 4.2 3 7.5H5C4.5 6.2 5.5 3.8 8 2z"/><path d="M5.5 9.5L4 12.5l2.5-1M10.5 9.5l1.5 3-2.5-1"/>',
+  design:'<circle cx="5.5" cy="5.5" r="3"/><rect x="7.5" y="7.5" width="6" height="6" rx="1"/>',
+  document:'<path d="M4 2.5h5l3 3v8H4z"/><path d="M6 8h4M6 10.5h4"/>',
+  toggle:'<rect x="2" y="5" width="12" height="6" rx="3"/><circle cx="11" cy="8" r="1.6" fill="#fff"/>',
+  message:'<path d="M2.5 3.5h11v7.5H7l-3 2.5v-2.5H2.5z"/><path d="M5 6.5h6M5 8.5h4"/>',
+  briefcase:'<rect x="2" y="5" width="12" height="8" rx="1.5"/><path d="M6 5V3.5h4V5M2 8.5h12"/>',
+  pr:'<circle cx="4.5" cy="3.8" r="1.5"/><circle cx="4.5" cy="12.2" r="1.5"/><circle cx="11.5" cy="12.2" r="1.5"/><path d="M4.5 5.3v5.4M11.5 10.7V6.5a2 2 0 0 0-2-2H7.5M9 3l-1.5 1.5L9 6"/>',
+  remote:'<path d="M9.5 2.5h4v4M13.5 2.5L8 8"/><path d="M11.5 9.5v3.5h-9v-9H6"/>',
+  repo:'<path d="M4 2.5h8.5v9H5a1.5 1.5 0 0 0 0 3h7.5"/><path d="M4 13V4"/>',
+  service:'<path d="M8 2.5l5.5 2.8L8 8 2.5 5.3z"/><path d="M2.5 8L8 10.8 13.5 8M2.5 10.7L8 13.5l5.5-2.8"/>',
+  video:'<rect x="2" y="4" width="8.5" height="8" rx="1.5"/><path d="M10.5 7l3.5-2v6l-3.5-2"/>',
+  shield:'<path d="M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"/><path d="M8 5.5v3M8 10.5v.1"/>',
+  idea:'<path d="M6 12.5h4M6.5 14h3"/><path d="M8 2.5a4 4 0 0 0-2.4 7.2c.5.4.9 1 .9 1.8h3c0-.8.4-1.4.9-1.8A4 4 0 0 0 8 2.5z"/>',
+  workitem:'<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5.5 8l2 2 3.5-4"/>',
+  board:'<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M6.2 2.5v11M9.8 2.5v11"/>',
+  sprint:'<path d="M13 8a5 5 0 1 1-1.5-3.5"/><path d="M12 2v3H9"/>',
+  version:'<path d="M8 2l1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1L2 6.3l4.2-.5z"/>',
+  priority:'<path d="M4 9.5L8 5.5l4 4M4 12.5L8 8.5l4 4"/>',
+  status:'<circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="#fff"/>',
+  worklog:'<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/>',
+  recur:'<path d="M3 7a5 5 0 0 1 8.7-2.5M13 9a5 5 0 0 1-8.7 2.5"/><path d="M12 2v2.8H9.2M4 14v-2.8h2.8"/>',
+  meeting:'<rect x="2" y="3" width="12" height="9" rx="1.5"/><circle cx="8" cy="6.5" r="1.5"/><path d="M5.5 10.5c.5-1.2 1.4-1.7 2.5-1.7s2 .5 2.5 1.7M6 14h4"/>',
+  bell:'<path d="M4 11V7.5a4 4 0 0 1 8 0V11l1 1.5H3z"/><path d="M6.8 14h2.4"/>',
+  asset:'<path d="M8 2l5.5 3v6L8 14l-5.5-3V5z"/><circle cx="8" cy="8" r="1.5"/>',
+  inferred:'<rect x="2.5" y="2.5" width="11" height="11" rx="2" stroke-dasharray="2 2"/><path d="M6.5 6.5a1.6 1.6 0 1 1 2 1.5c-.4.1-.5.4-.5.8M8 10.8v.1"/>',
+  position:'<circle cx="8" cy="5" r="2.2"/><rect x="3" y="9" width="10" height="4.5" rx="1"/>',
+};
+const svgGlyph = g => `<svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${G[g]||G.target}</svg>`;
+
+/* [key, label (as in the Teamwork Graph API reference), product, glyph, inTWG, ARI segment] */
+const TYPE_ROWS = [
+  // Focus (Teamwork Graph)
+  ['focus_area','Focus focus area','focus','target',1,'mercury::focus-area'],
+  ['focus_change_proposal','Focus change proposal','focus','proposal',1,'mercury::change-proposal'],
+  // Atlassian
+  ['goal','Atlassian goal','atlassian','flag',1,'townsquare::goal'],
+  ['goal_update','Atlassian goal update','atlassian','update',1,'townsquare::goal-update'],
+  ['home_comment','Atlassian home comment','atlassian','comment',1,'townsquare::comment'],
+  ['home_tag','Atlassian home tag','atlassian','tag',1,'townsquare::tag'],
+  ['project','Atlassian project','atlassian','project',1,'townsquare::project'],
+  ['project_update','Atlassian project update','atlassian','update',1,'townsquare::project-update'],
+  ['team','Atlassian team','atlassian','people',1,'identity::team'],
+  ['team_cf_value','Atlassian team custom field value','atlassian','field',1,'identity::team-custom-field-value'],
+  ['team_type','Atlassian team type','atlassian','type',1,'identity::team-type'],
+  ['user','Atlassian user','atlassian','person',1,'identity::user'],
+  ['group','Atlassian Group','atlassian','group',1,'identity::group'],
+  // Compass
+  ['compass_component','Compass component','compass','component',1,'compass::component'],
+  ['compass_link','Compass component link','compass','link',1,'compass::component-link'],
+  ['compass_scorecard','Compass scorecard','compass','scorecard',1,'compass::scorecard'],
+  // Confluence
+  ['conf_blogpost','Confluence blogpost','confluence','blog',1,'confluence::blogpost'],
+  ['conf_comment','Confluence comment','confluence','comment',1,'confluence::comment'],
+  ['conf_database','Confluence database','confluence','database',1,'confluence::database'],
+  ['conf_embed','Confluence embed','confluence','embed',1,'confluence::embed'],
+  ['conf_page','Confluence page','confluence','page',1,'confluence::page'],
+  ['conf_space','Confluence space','confluence','space',1,'confluence::space'],
+  ['conf_whiteboard','Confluence whiteboard','confluence','whiteboard',1,'confluence::whiteboard'],
+  // Jira
+  ['jira_board','Jira board','jira','board',1,'jira-software::board'],
+  ['jira_space','Jira space','jira','space',1,'jira::project'],
+  ['jira_sprint','Jira sprint','jira','sprint',1,'jira-software::sprint'],
+  ['jira_version','Jira version','jira','version',1,'jira::version'],
+  ['jira_work_item','Jira work item','jira','workitem',1,'jira::issue'],
+  ['jira_comment','Jira work item comment','jira','comment',1,'jira::issue-comment'],
+  ['jira_priority','Jira work item priority','jira','priority',1,'jira::priority'],
+  ['jira_remote_link','Jira work item remote link','jira','remote',1,'jira::issue-remote-link'],
+  ['jira_status','Jira work item status','jira','status',1,'jira::issue-status'],
+  ['jira_worklog','Jira work item worklog','jira','worklog',1,'jira::issue-worklog'],
+  // a Jira Product Discovery idea is a Jira work item in Teamwork Graph; drawn apart, not counted as its own type
+  ['jpd_idea','Jira Product Discovery idea','jira','idea',1,'jira::issue',1],
+  // Loom
+  ['loom_comment','Loom comment','loom','comment',1,'loom::comment'],
+  ['loom_meeting','Loom meeting','loom','meeting',1,'loom::meeting'],
+  ['loom_meeting_recurrence','Loom meeting recurrence','loom','recur',1,'loom::meeting-recurrence'],
+  ['loom_space','Loom space','loom','space',1,'loom::space'],
+  ['loom_video','Loom video','loom','video',1,'loom::video'],
+  // Opsgenie
+  ['opsgenie_team','Opsgenie team','opsgenie','bell',1,'opsgenie::team'],
+  // External
+  ['ext_branch','External branch','external','branch',1,'graph::branch'],
+  ['ext_build','External build','external','build',1,'graph::build'],
+  ['ext_calendar_event','External calendar event','external','calendar',1,'graph::calendar-event'],
+  ['ext_comment','External comment','external','comment',1,'graph::comment'],
+  ['ext_commit','External commit','external','commit',1,'graph::commit'],
+  ['ext_conversation','External conversation','external','conversation',1,'graph::conversation'],
+  ['ext_customer_contact','External customer contact','external','contact',1,'graph::customer-contact'],
+  ['ext_customer_org','External customer org','external','org',1,'graph::customer-org'],
+  ['ext_customer_org_category','External customer org category','external','category',1,'graph::customer-org-category'],
+  ['ext_dashboard','External dashboard','external','dashboard',1,'graph::dashboard'],
+  ['ext_data_table','External data table','external','table',1,'graph::data-table'],
+  ['ext_deal','External deal','external','deal',1,'graph::deal'],
+  ['ext_deployment','External deployment','external','rocket',1,'graph::deployment'],
+  ['ext_design','External design','external','design',1,'graph::design'],
+  ['ext_document','External document','external','document',1,'graph::document'],
+  ['ext_feature_flag','External feature flag','external','toggle',1,'graph::feature-flag'],
+  ['ext_message','External message','external','message',1,'graph::message'],
+  ['ext_organisation','External organisation','external','org',1,'graph::organisation'],
+  ['ext_position','External position','external','briefcase',1,'graph::position'],
+  ['ext_project','External project','external','project',1,'graph::project'],
+  ['ext_pull_request','External pull request','external','pr',1,'graph::pull-request'],
+  ['ext_remote_link','External remote link','external','remote',1,'graph::remote-link'],
+  ['ext_repository','External repository','external','repo',1,'graph::repository'],
+  ['ext_service','External service','external','service',1,'graph::service'],
+  ['ext_space','External space','external','space',1,'graph::space'],
+  ['ext_video','External video','external','video',1,'graph::video'],
+  ['ext_vulnerability','External vulnerability','external','shield',1,'graph::vulnerability'],
+  ['ext_work_item','External work item','external','workitem',1,'graph::work-item'],
+  ['ext_worker','External worker','external','person',1,'graph::worker'],
+  // Other
+  ['assets_object','Assets Object','other','asset',1,'cmdb::object'],
+  ['inferred_project','Inferred Project','other','inferred',1,'graph::inferred-project'],
+  ['talent_position','Talent position','other','position',1,'radar::position'],
+  ['talent_worker','Talent worker','other','person',1,'radar::worker'],
+  // Focus objects reached through the Focus APIs only
+  ['focus_ask','Focus ask','focusapi','ask',0,'mercury::ask'],
+  ['focus_risk','Focus risk','focusapi','risk',0,'mercury::risk'],
+  ['focus_cost','Focus cost item','focusapi','money',0,'mercury::cost-item'],
+  ['focus_benefit','Focus benefit item','focusapi','benefit',0,'mercury::benefit-item'],
+  ['focus_org','Focus organisation','focusapi','org',0,'mercury::organization'],
+  ['focus_event','Focus strategic event','focusapi','event',0,'mercury::strategic-event'],
+  ['focus_plan','Focus plan','focusapi','plan',0,'mercury::plan'],
+  ['focus_milestone','Focus milestone','focusapi','milestone',0,'mercury::milestone'],
+];
+const T = {};
+TYPE_ROWS.forEach(([key,label,product,glyph,twg,ari]) => T[key] = {key,label,product,glyph,twg:!!twg,ari});
+const TWG_TYPES = TYPE_ROWS.filter(r => r[4] && !r[6]).map(r => r[0]);
+
+/* Relationship sentences that appear verbatim in the Teamwork Graph relationship type reference. */
+const DOCUMENTED = new Set([
+  'Focus focus area has child Focus focus area','Focus focus area has Atlassian goal','Focus focus area has Atlassian home tag',
+  'Focus focus area has Confluence page','Atlassian user owns Focus focus area','Atlassian user watches Focus focus area',
+  'Atlassian user favorited Focus focus area','Atlassian goal has Atlassian goal update','Atlassian goal has Atlassian home tag',
+  'Atlassian goal has child Atlassian goal','Atlassian project contributes to Atlassian goal','Atlassian project depends on Atlassian project',
+  'Atlassian project has Atlassian home tag','Atlassian project has Atlassian project update','Atlassian project links Atlassian project',
+  'Atlassian team assigned Jira work item','Atlassian team contributes to Atlassian goal','Atlassian team has child Atlassian team',
+  'Atlassian team owns Compass component','Atlassian user assigned Jira work item','Atlassian user can view Confluence space',
+  'Atlassian user contributed to Confluence page','Jira work item blocks Jira work item','Jira work item contributes to Atlassian goal',
+  'Jira work item has Jira work item priority','Jira work item has Jira work item comment',
+]);
+
+/* =====================================================================================
+   2. Sample data (fictional): the Acme Outdoor operating model (Strategy > Priority > Theme > Initiative / Project)
+   depth, type (S P T I), health (g r o -), name
+   ===================================================================================== */
+const HIER_SRC = `0S- Acme Outdoor Strategy 2026 to 2028
+1Pg Grow the Direct Channel
+2Tg Online Store Relaunch
+3Ig Rebuild Product Pages for Mobile
+3Ir One-Click Checkout
+3Ig Gear Finder Quiz
+2Tr Membership Programme
+3Ir Launch Trail Club Rewards
+3Io Member Pricing in Stores
+2Tg Rental and Repair Services
+3Ig Bike Rental Booking
+3Ig Repair Drop-Off Tracking
+1Pr Smarter Supply Chain
+2Tr Demand Forecasting
+3Ir Seasonal Forecast Model for Tents and Packs
+3Ig Store-Level Replenishment Rules
+2Tg Warehouse Automation
+3Ig Pick-to-Light in the Main Warehouse
+3Io Returns Sorting Line
+2Tg Supplier Collaboration
+3Ig Supplier Portal for Purchase Orders
+3Ig Shared Lead-Time Dashboard
+1Pg Product Innovation
+2Tg Lightweight Shelter Range
+3Ig Ultralight Tent Prototype
+3Ig Recycled Fabric Trials
+2Tg Connected Bikes
+3Ig E-Bike Battery Health App
+3Ir Over-the-Air Firmware Updates
+1Pg Platform and Data
+2Tg Data Platform
+3Ig Customer Data Hub
+3Ig Self-Service Sales Reporting
+2Tr Retire Legacy Systems
+3Io Replace the Order Management System
+3Ig Cloud Point of Sale for Stores
+2Tg Security and Privacy
+3Ig Single Sign-On for Store Staff
+3Ig Privacy Request Automation
+1Po Sustainability
+2Tr Circular Products
+3Ig Take-Back Scheme for Used Gear
+3Ir Repairability Score on Every Product
+2Tg Low-Carbon Operations
+3Ig Solar Panels on Warehouse Roofs
+3Ig Electric Delivery Vans`;
+const LEVELS = {S:'Strategy',P:'Priority',T:'Theme',I:'Initiative / Project'};
+const HEALTH = {g:['On track','var(--green)'],r:['At risk','var(--yellow)'],o:['Off track','var(--red)'],'-':['No health','var(--none)']};
+const FA = []; const FA_BY_ID = {};
+/* Live mode (Forge app): window.FG_LIVE holds this site's Focus areas, read by the app's resolver.
+   Without it (local concept, or a failed read) the sample hierarchy above is used. */
+const LIVE = window.FG_LIVE || null;
+const LIVE_HEALTH = {on_track:'g', at_risk:'r', off_track:'o'};
+if (LIVE){
+  const byId = {}; LIVE.areas.forEach(a => byId[a.id] = a);
+  const kids = {}; LIVE.areas.forEach(a => { const p = a.parent && byId[a.parent] ? a.parent : '_top'; (kids[p] = kids[p] || []).push(a); });
+  Object.values(kids).forEach(l => l.sort((x,y) => x.name.localeCompare(y.name)));
+  const tops = kids._top || [];
+  const mk = (a, depth, parent) => {
+    const fa = {id:'L'+a.id, depth, level:a.type, health:LIVE_HEALTH[a.healthKey] || '-', name:a.name, children:[], parent,
+      status:a.status || 'Pending', owner:a.owner, url:a.url, live:a};
+    FA.push(fa); FA_BY_ID[fa.id] = fa; if (parent) FA_BY_ID[parent].children.push(fa.id);
+    return fa;
+  };
+  const seen = new Set();
+  const walk = (a, depth, parent) => { if (seen.has(a.id)) return; seen.add(a.id);
+    const fa = mk(a, depth, parent); (kids[a.id] || []).forEach(c => walk(c, depth+1, fa.id)); };
+  if (tops.length === 1) walk(tops[0], 0, null);
+  else {
+    const site = {id:'site', name:`${LIVE.siteName} · Focus`, type:'Site', healthKey:null, status:`${tops.length} top-level focus areas`,
+      owner:null, url:LIVE.site + '/focus/focus-areas', goals:[], asks:[], workCount:0, funds:{cost:[], benefit:[], roi:null}};
+    const root = mk(site, 0, null); seen.add('site');
+    tops.forEach(t => walk(t, 1, root.id));
+  }
+} else
+(() => { const stack = [];
+  HIER_SRC.split('\n').forEach((line,i) => {
+    const depth = +line[0], lvl = line[1], h = line[2], name = line.slice(4);
+    const fa = {id:'fa'+i, depth, level:LEVELS[lvl], health:h, name, children:[], parent: depth ? stack[depth-1].id : null,
+      status: h==='-' ? 'Pending' : (i%5===2 ? 'Pending' : 'In progress')};
+    stack[depth] = fa; FA.push(fa); FA_BY_ID[fa.id] = fa;
+    if (fa.parent) FA_BY_ID[fa.parent].children.push(fa.id);
+  });
+})();
+
+/* Name pools for sample instances (fictitious people and systems). */
+const NAMES = {
+  goal:['Grow online revenue by 25%','Repeat purchase rate above 40%','Forecast accuracy above 85%','Order-to-ship under 24 hours','Half of new products use recycled fabric','Cut warehouse energy use by 30%','Checkout conversion above 4%'],
+  goal_update:['Update: on track, 61% of target','Update: at risk, supplier delay','Update: week 46, metric refreshed'],
+  home_comment:['Comment: who signs off the baseline?','Comment: confirm the metric source'],
+  home_tag:['#direct-channel','#circular','#supply-chain','#data','#fy27'],
+  project:['Mobile product page rebuild','Checkout service','Trail Club rewards engine','Forecast model v2','Supplier portal pilot','Point of sale cloud move'],
+  project_update:['Project update: week 46','Project update: new scope agreed'],
+  team:['Web Store','Membership','Supply Planning','Warehouse Systems','Product Design','Connected Bikes','Platform Engineering','Data Team'],
+  team_cf_value:['Cost centre: CC-1200','Location: Head office','Cost centre: CC-3400'],
+  team_type:['Team type: Stream-aligned','Team type: Enabling'],
+  user:['Alex Rivera','Sam Okoro','Jordan Lee','Casey Novak','Morgan Patel','Riley Chen','Taylor Brooks','Jamie Fischer','Avery Kim','Quinn Adeyemi'],
+  group:['group: web-engineering','group: supply-chain'],
+  compass_component:['checkout-service','forecast-engine','bike-telemetry-api'],
+  compass_link:['Runbook: checkout-service','Link: service health board'],
+  compass_scorecard:['Production readiness 84%','Security scorecard 90%'],
+  conf_blogpost:['What we learned from the quiz pilot','Why we picked a forecasting tool'],
+  conf_comment:['Inline comment: out of scope?','Comment: privacy review needed'],
+  conf_database:['Idea register','Supplier tracker'],
+  conf_embed:['Embedded clickable mock-up','Embedded conversion chart'],
+  conf_page:['Charter and success measures','Business case v2','Architecture decision 007','How we plan, on one page','Benefits plan'],
+  conf_space:['Acme Strategy','Digital Programme','Supply Chain Hub'],
+  conf_whiteboard:['Order-to-doorstep map','Customer journey: buy a tent'],
+  jira_board:['SHOP board','SUP board'],
+  jira_space:['SHOP Online Store','SUP Supply Chain','PLAT Platform'],
+  jira_sprint:['SHOP Sprint 31','SUP Sprint 12'],
+  jira_version:['Release 4.2','Release Spring 27'],
+  jira_work_item:['SHOP-214 Mobile product gallery','SHOP-230 Saved payment methods','SUP-88 Weekly forecast job','SUP-91 Reorder point rules','PLAT-140 Customer profile API','BIKE-52 Battery health screen','ECO-17 Take-back label flow','SHOP-245 Store stock lookup'],
+  jira_comment:['Comment: waiting on test data','Comment: please review by Friday'],
+  jira_priority:['Priority: Major','Priority: Critical'],
+  jira_remote_link:['Remote link: supplier case','Remote link: design spec'],
+  jira_status:['Status: Building','Status: Code review'],
+  jira_worklog:['Worklog: 5h','Worklog: 1h 30m'],
+  jpd_idea:['Save a gear list to your account','Size advice from past orders','Rent before you buy','Live stock by store','Trade in old gear for store credit','Repair video guides','Pack weight calculator','Ride stats in the bike app','Carbon label on product pages','Click and collect lockers'],
+  loom_comment:['Loom comment at 01:42'],
+  loom_meeting:['Monday stand-up, digital','Steering group'],
+  loom_meeting_recurrence:['Recurs weekly, Wednesday'],
+  loom_space:['Digital programme'],
+  loom_video:['Walkthrough: gear finder','Demo: battery health app'],
+  opsgenie_team:['Web store on-call','Warehouse on-call'],
+  ext_branch:['feature/SHOP-214-gallery','fix/forecast-timeout'],
+  ext_build:['Build #512 passed','Build #513 failed'],
+  ext_calendar_event:['Steering group, 3 Dec','Quarterly review prep, 10 Dec'],
+  ext_comment:['PR review: rename this field','Service desk note'],
+  ext_commit:['3be17c0 add size chart','9d4a2f1 retry stock call'],
+  ext_conversation:['#web-store-relaunch','#circular-products'],
+  ext_customer_contact:['Contact: club organiser','Contact: purchasing lead'],
+  ext_customer_org:['Ridgeway Hiking Club','Valley Schools Outdoor Programme'],
+  ext_customer_org_category:['Segment: Clubs','Segment: Education'],
+  ext_dashboard:['Checkout funnel','Energy use by site'],
+  ext_data_table:['Sales actuals FY26','Supplier invoices FY26'],
+  ext_deal:['Fabric supply contract','Solar panel tender'],
+  ext_deployment:['prod deploy 19 Nov','staging deploy 25 Nov'],
+  ext_design:['Checkout flow v3','Gear finder screens'],
+  ext_document:['Privacy impact assessment.docx','Investment memo.pdf'],
+  ext_feature_flag:['gear-finder-beta','one-click-checkout'],
+  ext_message:['Chat: launch moves a week','Chat: supplier shortlist'],
+  ext_organisation:['Vendor: Bluepeak Textiles','Vendor: Sunfield Solar'],
+  ext_position:['HRIS: Senior Analytics Engineer','HRIS: Product Lead'],
+  ext_project:['Store refit programme','Spring campaign'],
+  ext_pull_request:['PR #318 size chart','PR #322 stock retries'],
+  ext_remote_link:['Supplier guidance','Carrier status page'],
+  ext_repository:['web-store','forecast-engine'],
+  ext_service:['checkout-api (prod)','stock-api (prod)'],
+  ext_space:['Service desk: Change','Shared drive: Digital programme'],
+  ext_video:['Recording: steering group','Sprint demo recording'],
+  ext_vulnerability:['CVE in image library (high)','Token in CI output (critical)'],
+  ext_work_item:['CHG-1042 checkout cutover','INC-2219 slow stock lookup'],
+  ext_worker:['HRIS worker #10231','HRIS worker #10477'],
+  assets_object:['Order management system (CMDB)','Store tills (CMDB)'],
+  inferred_project:['Inferred: quiz rollout'],
+  talent_position:['Senior Analytics Engineer (open)','Product Owner, Web Store','Supply Planner','Store Rollout Lead (open)','UX Designer'],
+  talent_worker:['Worker: Analytics Engineer','Worker: UX Designer'],
+  focus_change_proposal:['Move 2 engineers to checkout','Fund forecast model v2, +$400k','Defer member pricing to Q3'],
+  focus_ask:['Ask: one more tester for the peak season','Ask: privacy review of the quiz','Ask: budget for test devices'],
+  focus_risk:['Supplier lead times slip','Peak season traffic','Data quality in the old system','Battery parts shortage'],
+  focus_cost:['Software licences (Opex)','Contractors for build (Capex)','Cloud hosting and storage (Opex)','Warehouse equipment (Capex)'],
+  focus_benefit:['Lower fulfilment cost','New online revenue','Fewer returns'],
+  focus_org:['Digital','Supply Chain','Product','Technology','Stores'],
+  focus_event:['Q1 2027 portfolio review','Budget round 2027'],
+  focus_plan:['2027 people plan (draft)'],
+  focus_milestone:['Milestone: first store live','Milestone: security sign-off'],
+};
+/* Types whose instances are shared across the graph (one node per name, many edges). */
+const SHARED = new Set(['user','team','home_tag','focus_org','conf_space','jira_space','focus_event','group','team_type']);
+
+/* =====================================================================================
+   3. What each focus area category reveals (mirrors the Focus area tabs) and what
+      "Expand neighbours" reveals for every other object type.
+      Item: [verb, targetType, count, dir, api]   dir 'out' = this node is the subject.
+   ===================================================================================== */
+const IDEA_COLOR = '#9f5cd6';
+const CATS = [
+  {key:'work',  label:'Work',            glyph:'workitem', color:PRODUCTS.jira.color, api:'Focus GraphQL · linkAtlassianWorkToFocusArea',
+    items:[['links','jira_work_item',3,'out','focus'],['links','project',1,'out','focus']]},
+  {key:'ideas', label:'Ideas',           glyph:'idea', color:IDEA_COLOR, api:'Focus GraphQL · linked Jira Product Discovery ideas',
+    items:[['links','jpd_idea',3,'out','focus']]},
+  {key:'goals', label:'Goals',           glyph:'flag', color:PRODUCTS.atlassian.color, api:'Teamwork Graph · Goals GraphQL',
+    items:[['has','goal',2,'out','twg']]},
+  {key:'funds', label:'Funds',           glyph:'money', color:'#1f845a', api:'Focus REST · /focus/v1/funds/cost-item',
+    items:[['has','focus_cost',2,'out','focus'],['has','focus_benefit',1,'out','focus']]},
+  {key:'sub',   label:'Sub-focus areas', glyph:'target', color:PRODUCTS.focus.color, api:'Teamwork Graph · Focus REST',
+    items:'children'},
+  {key:'asks',  label:'Asks',            glyph:'ask', color:'#8a63b8', api:'Focus GraphQL · mercury Asks',
+    items:[['is impacted by','focus_ask',2,'out','focus']]},
+  {key:'risks', label:'Risks',           glyph:'risk', color:'#c9372c', api:'Focus GraphQL · mercury_risks',
+    items:[['has','focus_risk',2,'out','focus']]},
+];
+const CAT_BY_KEY = Object.fromEntries(CATS.map(c => [c.key,c]));
+
+const EXPAND = {
+  focus_area:[['owns','user',1,'in'],['watches','user',2,'in'],['has','home_tag',1,'out'],['has','conf_page',1,'out'],
+              ['links','loom_video',1,'in'],['has','focus_milestone',1,'out','focus'],['has','focus_plan',1,'out','focus'],
+              ['is allocated to','talent_position',2,'in','focus'],['sponsors','focus_org',1,'in','focus'],
+              ['contributes to','focus_org',1,'in','focus'],['targets','focus_change_proposal',1,'in','focus']],
+  goal:[['has','goal_update',1,'out'],['has','home_tag',1,'out'],['has child','goal',1,'out'],['contributes to','project',1,'in'],
+        ['contributes to','team',1,'in'],['contributes to','jira_work_item',1,'in'],['has','home_comment',1,'out']],
+  project:[['has','project_update',1,'out'],['depends on','project',1,'out'],['has','home_tag',1,'out'],['owns','user',1,'in'],
+           ['links','jira_space',1,'out'],['is inferred from','inferred_project',1,'in']],
+  team:[['is member of','user',2,'in'],['has','team_type',1,'out'],['has','team_cf_value',1,'out'],['has child','team',1,'out'],
+        ['owns','compass_component',1,'out'],['links','opsgenie_team',1,'out'],['links space entity','conf_space',1,'out'],['assigned','jira_work_item',1,'out']],
+  user:[['is member of','group',1,'out'],['is','talent_worker',1,'in'],['attended','ext_calendar_event',1,'out'],['recorded','loom_meeting',1,'out'],
+        ['sent','ext_message',1,'out'],['can view','conf_space',1,'out']],
+  jira_work_item:[['has','jira_status',1,'out'],['has','jira_work_item priority',0,'out'],['has','jira_priority',1,'out'],['has','jira_comment',1,'out'],
+        ['has','jira_worklog',1,'out'],['has','jira_remote_link',1,'out'],['contains','jira_sprint',1,'in'],['is fixed in','jira_version',1,'out'],
+        ['blocks','jira_work_item',1,'out'],['is associated with','ext_pull_request',1,'out'],['is associated with','ext_branch',1,'out'],
+        ['links','ext_design',1,'out'],['is gated by','ext_feature_flag',1,'out'],['is affected by','ext_vulnerability',1,'out'],
+        ['links','ext_remote_link',1,'out'],['affects','assets_object',1,'out'],['links','ext_work_item',1,'out'],['assigned','user',1,'in']],
+  jpd_idea:[['is delivered by','jira_work_item',1,'out'],['has','jira_comment',1,'out'],['links','ext_design',1,'out'],['links','conf_page',1,'out'],
+        ['is submitted by','user',1,'in']],
+  jira_sprint:[['has','jira_sprint',0,'in'],['has','jira_board',1,'in']],
+  jira_space:[['has','jira_board',1,'out'],['has','jira_version',1,'out']],
+  conf_page:[['has','conf_comment',1,'out'],['has','conf_embed',1,'out'],['links','conf_whiteboard',1,'out'],['links','conf_database',1,'out'],
+             ['has','conf_page',0,'in'],['contains','conf_space',1,'in'],['links','conf_blogpost',1,'out'],['links','ext_document',1,'out'],['contributed to','user',1,'in']],
+  conf_space:[['contains','conf_blogpost',1,'out'],['contains','conf_whiteboard',1,'out']],
+  loom_video:[['has','loom_comment',1,'out'],['contains','loom_space',1,'in'],['created','user',1,'in']],
+  loom_meeting:[['has','loom_meeting_recurrence',1,'out'],['has','loom_video',1,'out'],['links','ext_calendar_event',1,'out']],
+  compass_component:[['has','compass_link',1,'out'],['has','compass_scorecard',1,'out'],['links','ext_service',1,'out'],
+                     ['links','ext_repository',1,'out'],['links','ext_dashboard',1,'out']],
+  ext_repository:[['has','ext_branch',1,'out'],['has','ext_pull_request',1,'out'],['has','ext_commit',1,'out']],
+  ext_pull_request:[['has','ext_commit',1,'out'],['triggered','ext_build',1,'out'],['has','ext_comment',1,'out']],
+  ext_branch:[['has','ext_commit',1,'out']],
+  ext_build:[['produced','ext_deployment',1,'out']],
+  ext_deployment:[['deployed to','ext_service',1,'out']],
+  ext_work_item:[['belongs to','ext_project',1,'out'],['belongs to','ext_space',1,'out'],['has','ext_comment',1,'out']],
+  ext_message:[['is part of','ext_conversation',1,'out']],
+  ext_calendar_event:[['has recording','ext_video',1,'out']],
+  ext_deal:[['is with','ext_customer_org',1,'out']],
+  ext_customer_org:[['has','ext_customer_contact',1,'out'],['is in','ext_customer_org_category',1,'out']],
+  talent_position:[['fills','talent_worker',1,'in'],['links','ext_position',1,'out']],
+  talent_worker:[['is','ext_worker',1,'out']],
+  focus_cost:[['is paid to','ext_organisation',1,'out','focus'],['is sourced from','ext_data_table',1,'out','focus'],['links','ext_deal',1,'out','focus']],
+  focus_change_proposal:[['holds','focus_event',1,'in','focus'],['requests','talent_position',1,'out','focus'],['links','jira_work_item',1,'out','focus']],
+  focus_ask:[['is received by','team',1,'out','focus'],['is submitted by','focus_org',1,'out','focus'],['impacts','jira_work_item',1,'out','focus']],
+  focus_risk:[['owns','user',1,'in','focus'],['links','ext_remote_link',1,'out','focus']],
+  focus_org:[['maps to','team',1,'out','focus']],
+};
+// drop placeholder rows with count 0
+Object.values(EXPAND).forEach(list => { for (let i=list.length-1;i>=0;i--) if (!list[i][2] || !T[list[i][1]]) list.splice(i,1); });
+
+/* =====================================================================================
+   4. Graph state
+   ===================================================================================== */
+const S = {nodes:new Map(), edges:new Map(), expanded:new Set(), selected:null, hiddenTypes:new Set(),
+           k:1, tx:0, ty:0, alpha:1, query:'', hoverType:null};
+const nodesEl = document.getElementById('nodes'), edgesEl = document.getElementById('edges'), labelsEl = document.getElementById('labels');
+const nameCounters = {};
+let uid = 0;
+
+function pickName(type){
+  const pool = NAMES[type] || [T[type].label];
+  const i = nameCounters[type] = (nameCounters[type]||0) + 1;
+  const base = pool[(i-1) % pool.length];
+  return base;   // no counter suffix: items are always shown under their own focus area
+}
+function sharedName(type, seed){ const pool = NAMES[type]; return pool[seed % pool.length]; }
+function hashStr(s){ let h=0; for (const c of s) h = (h*31 + c.charCodeAt(0))|0; return Math.abs(h); }
+function shortId(s){ return (hashStr(s).toString(16)+'00000000').slice(0,8); }
+
+function relSentence(subjType, verb, objType){ if (!T[subjType] || !T[objType]) return verb; return `${T[subjType].label} ${verb} ${T[objType].label}`; }
+
+/* Generate (once, then cache) what a category or "neighbours" reveals for a node. */
+function generate(node, catKey){
+  node.gen = node.gen || {};
+  if (node.gen[catKey]) return node.gen[catKey];
+  let out = [];
+  if (catKey === 'sub'){
+    const fa = FA_BY_ID[node.faId];
+    out = (fa ? fa.children : []).map(cid => ({faId:cid, type:'focus_area', verb:'has child', dir:'out', api:'twg'}));
+  } else if (LIVE && node.fa && catKey !== 'nbr'){
+    out = liveItems(node, catKey);
+  } else {
+    const spec = catKey === 'nbr' ? (EXPAND[node.type]||[]) : CAT_BY_KEY[catKey].items;
+    let seed = hashStr(node.id + catKey);
+    spec.forEach(([verb,type,n,dir,api]) => {
+      for (let i=0;i<n;i++){
+        const name = SHARED.has(type) ? sharedName(type, seed + i*7) : pickName(type);
+        out.push({type, verb, dir, api:api || (T[type].twg && T[node.type].twg ? 'twg' : 'focus'), name, sk: node.id+':'+name,
+                  variant: type==='jira_work_item' && catKey==='work' ? 'Epic' : null});
+      }
+      seed += 3;
+    });
+    // an ask is raised against another focus area (the one asked for help): give each a target
+    const cands = FA.filter(f => f.depth >= 2 && f.id !== node.faId && f.parent !== node.faId);
+    out.forEach((sp, i) => { if (sp.type==='focus_ask' && cands.length) sp.target = cands[(hashStr(node.id) + i*5) % cands.length].id; });
+  }
+  node.gen[catKey] = out;
+  if (catKey==='ideas' && !node.gen.work) generate(node, 'work');   // links need both lists
+  if (catKey==='ideas' || catKey==='work') linkIdeas(node);
+  return out;
+}
+/* Ideas and work: each sample focus area has Jira Product Discovery ideas apart from its delivery work.
+   About two in three ideas are delivered by one or two of the focus area's work items (JPD delivery
+   tickets); the rest are still in discovery. When an idea and its work item are both on the canvas,
+   an edge joins them. */
+function linkIdeas(node){
+  const g = node.gen; if (!g.ideas || !g.work || g.linked) return; g.linked = true;
+  const work = g.work.filter(w => w.type==='jira_work_item'); if (!work.length) return;
+  g.ideas.forEach((idea, i) => {
+    const h = hashStr(node.id + ':idea:' + i); idea.delivery = [];
+    if (h % 3 === 0) return;
+    const picks = h % 4 === 1 ? 2 : 1;
+    for (let j = 0; j < picks && j < work.length; j++){ const w = work[(h + j) % work.length];
+      idea.delivery.push(w); (w.ideas = w.ideas || []).push(idea); }
+  });
+}
+function linkPlaced(spec, key){
+  const m = spec.nid && S.nodes.get(spec.nid); if (!m) return;
+  (spec.delivery || []).forEach(w => { const o = w.nid && S.nodes.get(w.nid); if (o) addEdge(m, o, 'is delivered by', 'twg', key, 'nbr'); });
+  (spec.ideas || []).forEach(i => { const o = i.nid && S.nodes.get(i.nid); if (o) addEdge(o, m, 'is delivered by', 'twg', key, 'nbr'); });
+}
+
+/* Live items: goals and asks are listed by Focus with their status. Work is a count only (Focus lists no
+   items), risks are not readable with an API token, funds come as totals (see roiOf). */
+const GOAL_ST = {on_track:'g', at_risk:'y', off_track:'r', done:'g', completed:'g', pending:'n', paused:'n', cancelled:'n', archived:'n'};
+function askSt(key, label){ const k = String(key||'').toUpperCase();
+  const c = /ACCEPT|APPROV|DONE|COMPLET/.test(k) ? 'g' : /DECLIN|REJECT|CANCEL/.test(k) ? 'r' : /REVIEW|PROGRESS|SUBMIT/.test(k) ? 'b' : 'n';
+  return {label: label || (k ? k[0] + k.slice(1).toLowerCase().replace(/_/g,' ') : 'No status'), k:c, color:SC[c]}; }
+function liveItems(node, catKey){
+  const a = node.fa.live;
+  if (catKey==='goals') return a.goals.map(g => ({type:'goal', verb:'has', dir:'out', api:'twg', name:g.name, sk:node.id+':'+g.id, url:g.url,
+    st:{label:g.label || 'No status', k:GOAL_ST[g.state] || 'n', color:SC[GOAL_ST[g.state] || 'n']}}));
+  if (catKey==='asks') return a.asks.map(q => ({type:'focus_ask', verb:'is impacted by', dir:'out', api:'focus', name:q.name, sk:node.id+':'+q.id, url:q.url,
+    st:askSt(q.key, q.status)}));
+  return [];
+}
+
+function nodeKey(spec){
+  if (spec.type==='more') return 'more:'+(++uid);
+  if (spec.type==='cat') return spec.key;
+  if (spec.faId) return 'fa:'+spec.faId;
+  if (SHARED.has(spec.type)) return spec.type+':'+spec.name;
+  return spec.type+':'+(++uid);
+}
+
+function addNode(spec, near, spawnKey){
+  const key = nodeKey(spec);
+  if (S.nodes.has(key)) return S.nodes.get(key);
+  const fa = spec.faId ? FA_BY_ID[spec.faId] : null;
+  // place new nodes on the far side of their parent, away from the centre, so edges do not cross back
+  const out = near && (near.x || near.y) ? Math.atan2(near.y, near.x) : Math.random()*Math.PI*2;
+  const ang = out + (Math.random()-.5)*1.4, rad = 120 + Math.random()*60;
+  const n = {id:key, type:spec.type, spec, name: fa ? fa.name : spec.name, faId: spec.faId||null, fa, variant:spec.variant||null,
+    x: near ? near.x + Math.cos(ang)*rad : 0, y: near ? near.y + Math.sin(ang)*rad : 0, vx:0, vy:0,
+    pinned:false, spawnKey, w:120, h:34, r:60};
+  n.el = renderNode(n);
+  nodesEl.appendChild(n.el);
+  n.w = n.el.offsetWidth; n.h = n.el.offsetHeight; n.r = Math.max(n.w, n.h)/2;
+  S.nodes.set(key, n);
+  return n;
+}
+
+function addEdge(a, b, verb, api, spawnKey, kind){
+  const rel = relSentence(a.type, verb, b.type);
+  const id = a.id+'>'+b.id+'>'+verb;
+  if (S.edges.has(id)) return;
+  const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+  path.setAttribute('class', api==='focus' ? 'focusapi' : '');
+  const hit = document.createElementNS('http://www.w3.org/2000/svg','path');
+  hit.setAttribute('class','hit');
+  edgesEl.appendChild(path); edgesEl.appendChild(hit);
+  const e = {id, a:a.id, b:b.id, verb, rel, api, documented: api==='twg' && DOCUMENTED.has(rel), spawnKey, path, hit,
+             len: kind==='hier' ? 230 : kind==='cat' ? 165 : kind==='stub' ? 95 : 140};
+  hit.addEventListener('mouseenter', ev => showTip(ev, e));
+  hit.addEventListener('mousemove', moveTip);
+  hit.addEventListener('mouseleave', hideTip);
+  S.edges.set(id, e);
+}
+
+function removeEdge(e){ e.path.remove(); e.hit.remove(); S.edges.delete(e.id); }
+
+function removeNode(n){
+  [...S.expanded].filter(k => k.startsWith(n.id+'|')).forEach(collapse);
+  [...S.edges.values()].filter(e => e.a===n.id || e.b===n.id).forEach(removeEdge);
+  n.el.remove(); S.nodes.delete(n.id);
+  if (S.selected === n.id) S.selected = null;
+}
+
+function expand(node, catKey){
+  const key = node.id+'|'+catKey;
+  if (S.expanded.has(key)) { collapse(key); return; }
+  S.expanded.add(key);
+  const items = generate(node, catKey);
+  const cap = (catKey==='sub' || S.noCap) ? Infinity : CAP;
+  const shown = items.length > cap ? items.slice(0, cap-1) : items;
+  shown.forEach(spec => placeItem(node, spec, key, catKey));
+  if (shown.length < items.length){
+    const rest = items.slice(shown.length);
+    const m = addNode({type:'more', name:`+${rest.length} more`, rest, catKey}, node, key);
+    m.moreOf = node.id;
+    addEdge(node, m, '', 'twg', key, 'nbr');
+  }
+  reheat(0.7);
+}
+const CAP = 5;
+function placeItem(node, spec, key, catKey){
+  const m = addNode(spec, node, key);
+  m.el.classList.add('pop');
+  const [s,o] = spec.dir==='out' ? [node,m] : [m,node];
+  addEdge(s, o, spec.verb, spec.api, key, catKey==='sub' ? 'hier' : catKey==='nbr' ? 'nbr' : 'cat');
+  if (!spec.faId) { spec.nid = m.id; linkPlaced(spec, key); }
+}
+function revealMore(m){
+  const parent = S.nodes.get(m.moreOf), key = m.spawnKey, catKey = m.spec.catKey;
+  m.spec.rest.forEach(spec => placeItem(parent, spec, key, catKey));
+  removeNode(m); reheat(0.6); refreshUI();
+}
+
+function collapse(key){
+  if (!S.expanded.delete(key)) return;
+  [...S.edges.values()].filter(e => e.spawnKey===key).forEach(removeEdge);
+  [...S.nodes.values()].filter(n => n.spawnKey===key).forEach(removeNode);
+  reheat(0.4);
+}
+
+/* =====================================================================================
+   Funds: a sample series per cost or benefit item. Calendar 2026, actuals to October, then forecast,
+   and planned totals for 2027 and 2028. Shown monthly or yearly.
+   ===================================================================================== */
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const ACTUAL_TO = 9;            // index of the last month with actuals (Oct 2026)
+const CUR_MONTH = 10;           // Nov 2026
+S.fundMode = 'yearly';
+const isFund = t => t==='focus_cost' || t==='focus_benefit';
+const seriesCache = {};
+function fundSeries(spec){
+  const key = spec.sk || spec.name;
+  if (seriesCache[key]) return seriesCache[key];
+  const h = hashStr(key), benefit = spec.type==='focus_benefit';
+  const annual = (120000 + (h % 780)*1000) * (benefit ? 1.5 : 1);
+  const months = MONTHS.map((m,i) => {
+    const shape = benefit ? (0.3 + i*0.13) : (0.85 + 0.3*Math.sin((i + h%5)/1.9));
+    const noise = 0.9 + ((h >> (i%16)) & 7)/35;
+    return Math.round(annual/12 * shape * noise / 100)*100;
+  });
+  const y26 = months.reduce((a,b) => a+b, 0);
+  const years = [['2026', y26, true], ['2027', Math.round(y26*(benefit?1.6:1.08)), false], ['2028', Math.round(y26*(benefit?2.1:1.12)), false]];
+  return seriesCache[key] = {months, years};
+}
+function money(v){ return v >= 1e6 ? '$'+(v/1e6).toFixed(v>=1e7?0:1)+'m' : v >= 1000 ? '$'+Math.round(v/1000)+'k' : '$'+v; }
+function fundValue(spec){
+  const f = fundSeries(spec);
+  return S.fundMode==='monthly' ? `${money(f.months[CUR_MONTH])} in ${MONTHS[CUR_MONTH]} 2026` : `${money(f.years[0][1])} in 2026`;
+}
+function segHTML(){
+  return `<span class="seg" role="group" aria-label="Funds interval">
+    <button data-fm="monthly" class="${S.fundMode==='monthly'?'on':''}">Monthly</button>
+    <button data-fm="yearly" class="${S.fundMode==='yearly'?'on':''}">Yearly</button></span>`;
+}
+function bindSeg(root){ root.querySelectorAll('[data-fm]').forEach(b => b.onclick = ev => { ev.stopPropagation(); setFundMode(b.dataset.fm); }); }
+function setFundMode(m){
+  S.fundMode = m;
+  S.nodes.forEach(n => { if (isFund(n.type)){ const v = n.el.querySelector('.val'); if (v) v.textContent = fundValue(n.spec);
+    n.w = n.el.offsetWidth; n.h = n.el.offsetHeight; n.r = Math.max(n.w,n.h)/2; } });
+  refreshUI(); reheat(0.15);
+}
+function fundsSummary(fa){
+  const items = generate(fa, 'funds');
+  const pick = sp => S.fundMode==='monthly' ? fundSeries(sp).months[CUR_MONTH] : fundSeries(sp).years[0][1];
+  const cost = items.filter(i => i.type==='focus_cost').reduce((a,i) => a+pick(i), 0);
+  const ben = items.filter(i => i.type==='focus_benefit').reduce((a,i) => a+pick(i), 0);
+  const when = S.fundMode==='monthly' ? `${MONTHS[CUR_MONTH]} 2026` : '2026';
+  return `<div class="fsum">${segHTML()}<span>Costs <b>${money(cost)}</b> · Benefits <b>${money(ben)}</b> in ${when}</span><span>ROI 2026 to 2028 <b style="color:${roiOf(fa).color}">${roiOf(fa).pct}</b></span></div>`;
+}
+function fundBreakdown(n){
+  if (!isFund(n.type)) return '';
+  const f = fundSeries(n.spec);
+  let rows, total, label;
+  if (S.fundMode==='monthly'){
+    const max = Math.max(...f.months);
+    rows = f.months.map((v,i) => `<div class="r"><span>${MONTHS[i]} 2026</span><span class="b"><i class="${i>ACTUAL_TO?'fc':''}" style="width:${(v/max*100).toFixed(1)}%"></i></span><span class="v">${money(v)}</span></div>`).join('');
+    total = f.years[0][1]; label = 'Total 2026';
+  } else {
+    const max = Math.max(...f.years.map(y => y[1]));
+    rows = f.years.map(([y,v,act]) => `<div class="r"><span>${y}</span><span class="b"><i class="${act?'':'fc'}" style="width:${(v/max*100).toFixed(1)}%"></i></span><span class="v">${money(v)}</span></div>`).join('');
+    total = f.years.reduce((a,y) => a+y[1], 0); label = 'Total 2026 to 2028';
+  }
+  const key = S.fundMode==='monthly' ? '<span><i></i>Actual</span><span><i class="fc"></i>Forecast</span>'
+                                     : '<span><i></i>Actual and forecast</span><span><i class="fc"></i>Planned</span>';
+  return `<div class="brk"><div class="hd"><span>${n.type==='focus_cost'?'Cost':'Benefit'} breakdown</span>${segHTML()}</div>
+    ${rows}<div class="tot"><span>${label}</span><b>${money(total)}</b></div><div class="key">${key}</div></div>`;
+}
+
+/* =====================================================================================
+   4b. Status of the objects behind the badges. Sample values from a fixed rule.
+       Goals and projects: goal status. Work: Jira status category. Risks: Focus risk status.
+       Asks: ask status. Costs: forecast against budget. Benefits: forecast against target.
+       ROI: benefits against costs over the 2026 to 2028 plan.
+   ===================================================================================== */
+const SC = {g:'var(--green)', y:'var(--yellow)', r:'var(--red)', b:'var(--sel)', n:'var(--none)'};
+const SEV = {r:3, y:2, b:1, n:0, g:0};
+function fundVariance(sp){
+  const h = hashStr((sp.sk||sp.name)+'#bud'), f = fundSeries(sp), fc = f.years[0][1];
+  if (sp.type==='focus_cost'){
+    const plan = Math.round(fc * (0.86 + (h%25)/100) / 1000)*1000, pct = (fc - plan)/plan;
+    const st = pct > 0.05 ? ['Over budget','r'] : pct > 0 ? ['Slightly over','y'] : ['On budget','g'];
+    return {plan, fc, pct, planLabel:'Budget 2026', st, txt:`${pct>0?'+':'−'}${Math.abs(pct*100).toFixed(1)}% vs budget`};
+  }
+  const plan = Math.round(fc * (0.92 + (h%25)/100) / 1000)*1000, pct = (fc - plan)/plan;
+  const st = pct < -0.08 ? ['Behind target','r'] : pct < 0 ? ['Slightly behind','y'] : ['On target','g'];
+  return {plan, fc, pct, planLabel:'Target 2026', st, txt:`${pct>=0?'+':'−'}${Math.abs(pct*100).toFixed(1)}% vs target`};
+}
+function itemStatus(sp){
+  if (sp && sp.st) return sp.st;
+  if (!sp || !sp.type || sp.faId) return null;
+  const h = hashStr((sp.sk||sp.name)+'#st'), pick = a => a[h % a.length];
+  let s;
+  switch (sp.type){
+    case 'goal': case 'project': s = pick([['On track','g'],['On track','g'],['At risk','y'],['Off track','r'],['On track','g']]); break;
+    case 'jpd_idea': s = (sp.delivery && sp.delivery.length) ? pick([['Delivery','b'],['Delivery','b'],['Done','g']])
+                                         : pick([['Discovery','b'],['Parking lot','n'],['Ready for delivery','y']]); break;
+    case 'jira_work_item': s = pick([['In progress','b'],['In progress','b'],['To do','n'],['Done','g'],['Blocked','r']]); break;
+    case 'focus_risk': s = pick([['Open','r'],['Mitigating','y'],['Mitigating','y'],['Accepted','n'],['Resolved','g']]); break;
+    case 'focus_ask': s = pick([['Submitted','n'],['In review','b'],['Accepted','g'],['Declined','r']]); break;
+    case 'focus_cost': case 'focus_benefit': s = fundVariance(sp).st; break;
+    default: return null;
+  }
+  return {label:s[0], k:s[1], color:SC[s[1]]};
+}
+const linkTag = sp => sp.type==='jpd_idea' && sp.delivery && sp.delivery.length ? `<span class="tg">⇢ ${sp.delivery.length} work item${sp.delivery.length>1?'s':''}</span>`
+  : sp.type==='jira_work_item' && sp.ideas && sp.ideas.length ? `<span class="tg">⇠ ${sp.ideas.length} idea${sp.ideas.length>1?'s':''}</span>` : '';
+const stHTML = st => st ? `<span class="st" style="--sc:${st.color}"><i></i>${esc(st.label)}</span>` : '';
+const locHTML = st => `<span class="loz" style="background:color-mix(in srgb,${st.color} 18%,transparent)"><i style="background:${st.color}"></i>${esc(st.label)}</span>`;
+/* worst status in a category, for the dot on the card badge */
+function catRollup(n, k){
+  const sts = generate(n, k).map(itemStatus).filter(Boolean);
+  if (!sts.length) return null;
+  const worst = sts.reduce((a,b) => SEV[b.k] > SEV[a.k] ? b : a);
+  const cnt = {}; sts.forEach(s => cnt[s.label] = (cnt[s.label]||0)+1);
+  return {color: SEV[worst.k] >= 2 ? worst.color : SC.g, title: Object.entries(cnt).map(([l,c]) => `${c} ${l.toLowerCase()}`).join(', ')};
+}
+function moneyC(v, cur){ const m = money(Math.abs(v)).replace('$', cur && cur !== 'USD' ? cur + ' ' : '$'); return (v < 0 ? '−' : '') + m; }
+function roiOfLive(n){
+  const f = n.fa.live.funds; if (!f || (!f.cost.length && !f.benefit.length)) return null;
+  const names = f.cost.map(x => x.version), common = f.benefit.find(b => names.includes(b.version));
+  const ver = common ? common.version : (f.cost[0] || f.benefit[0]).version;
+  const C = (f.cost.find(x => x.version===ver) || f.cost[0] || {amount:0}).amount;
+  const B = (f.benefit.find(x => x.version===ver) || f.benefit[0] || {amount:0}).amount;
+  const cur = (f.cost[0] || f.benefit[0]).currency;
+  const roi = C ? (B - C)/C : null, k = roi === null ? 'n' : roi >= 0 ? 'g' : roi > -0.25 ? 'y' : 'r';
+  return {live:true, ver, C, B, net:B-C, roi, cur, f, k, color:SC[k], pct: roi === null ? 'n/a' : `${roi>=0?'+':'−'}${Math.abs(roi*100).toFixed(0)}%`};
+}
+function roiOf(n){
+  if (LIVE && n.fa) return roiOfLive(n);
+  const items = generate(n, 'funds'); if (!items.length) return null;
+  const years = ['2026','2027','2028'].map((y,i) => {
+    const c = items.filter(x => x.type==='focus_cost').reduce((a,x) => a + fundSeries(x).years[i][1], 0);
+    const b = items.filter(x => x.type==='focus_benefit').reduce((a,x) => a + fundSeries(x).years[i][1], 0);
+    return {y, c, b};
+  });
+  const C = years.reduce((a,y) => a+y.c, 0), B = years.reduce((a,y) => a+y.b, 0);
+  const roi = C ? (B - C)/C : 0;
+  let cum = 0, payback = null; years.forEach(y => { cum += y.b - y.c; if (payback===null && cum >= 0) payback = y.y; });
+  const k = roi >= 0 ? 'g' : roi > -0.25 ? 'y' : 'r';
+  return {years, C, B, net:B-C, roi, payback, k, color:SC[k], pct:`${roi>=0?'+':'−'}${Math.abs(roi*100).toFixed(0)}%`};
+}
+function roiPopLive(r){
+  const vers = [...new Set([...r.f.cost, ...r.f.benefit].map(x => x.version))];
+  const amt = (l, v) => { const x = l.find(y => y.version===v); return x ? moneyC(x.amount, x.currency) : '–'; };
+  return `<div class="roi" style="--sc:${r.color}">
+    <div class="big"><b>${r.pct}</b><span>return on cost, ${esc(r.ver)}, 2026 to 2028</span></div>
+    <table><tr><th>Version</th><th>Costs</th><th>Benefits</th></tr>
+      ${vers.map(v => `<tr><td>${esc(v)}</td><td>${amt(r.f.cost, v)}</td><td>${amt(r.f.benefit, v)}</td></tr>`).join('')}</table>
+    <div class="note">Live from Focus Funds. ROI = (benefits − costs) ÷ costs${r.f.roi !== null && r.f.roi !== undefined ? ` · Focus's own ROI field reads ${esc(String(r.f.roi))}` : ''}.</div></div>`;
+}
+function roiPopHTML(n){
+  const lr = roiOf(n); if (lr && lr.live) return roiPopLive(lr);
+  const r = roiOf(n), max = Math.max(r.C, r.B);
+  const sgn = v => `<span class="${v<0?'neg':'pos'}">${v<0?'−':'+'}${money(Math.abs(v))}</span>`;
+  return `<div class="roi" style="--sc:${r.color}">
+    <div class="big"><b>${r.pct}</b><span>return on cost, 2026 to 2028</span></div>
+    <div class="cmp"><span>Benefits</span><span class="b"><i style="width:${(r.B/max*100).toFixed(1)}%;background:var(--green)"></i></span>
+      <span>Costs</span><span class="b"><i style="width:${(r.C/max*100).toFixed(1)}%;background:var(--red)"></i></span></div>
+    <table><tr><th>Year</th><th>Costs</th><th>Benefits</th><th>Net</th></tr>
+      ${r.years.map(y => `<tr><td>${y.y}</td><td>${money(y.c)}</td><td>${money(y.b)}</td><td>${sgn(y.b-y.c)}</td></tr>`).join('')}
+      <tr class="tot"><td>Total</td><td>${money(r.C)}</td><td>${money(r.B)}</td><td>${sgn(r.net)}</td></tr></table>
+    <div class="note">Payback: ${r.payback ? 'in '+r.payback : 'after 2028'} · ROI = (benefits − costs) ÷ costs. Calculated here from Focus cost and benefit items; Focus has no ROI field.</div></div>`;
+}
+
+/* =====================================================================================
+   5. Rendering
+   ===================================================================================== */
+const AVATAR = ['#1868db','#6e5dc6','#1f845a','#c2438f','#d16200','#0f7c86','#a97a00'];
+function tileColor(n){
+  if (n.type==='jira_work_item' && n.variant==='Risk') return '#c9372c';
+  if (n.type==='focus_risk') return '#c9372c';
+  if (n.type==='jpd_idea') return IDEA_COLOR;
+  if (n.type==='focus_cost' || n.type==='focus_benefit') return '#1f845a';
+  return PRODUCTS[T[n.type].product].color;
+}
+function tileHTML(type, color, cls='tile'){ return `<span class="${cls}" style="background:${color}">${svgGlyph(T[type].glyph)}</span>`; }
+function initials(name){ return name.split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase(); }
+
+function overline(n){
+  if (n.fa) return n.fa.level;
+  if (n.variant) return `Jira work item · ${n.variant}`;
+  return T[n.type].label;
+}
+function faOwner(fa){ return fa.live ? (fa.owner || 'No owner') : sharedName('user', hashStr(fa.id)); }
+function renderNode(n){
+  const el = document.createElement('div');
+  el.dataset.id = n.id;
+  if (n.type==='cat'){
+    el.className = 'node cat-node';
+    el.innerHTML = `<span class="tile" style="background:${n.spec.cat.color}">${svgGlyph(n.spec.cat.glyph)}</span><span>${esc(n.name)}</span><span class="cnt">${n.spec.count}</span>`;
+    el.title = 'Show ' + n.name.toLowerCase();
+  } else if (n.type==='more'){
+    el.className = 'node more-node';
+    el.innerHTML = `<span class="lbl">${esc(n.name)}</span>`;
+    el.title = 'Show the rest';
+  } else if (n.fa){
+    const fa = n.fa, [hl, hc] = HEALTH[fa.health], owner = faOwner(fa);
+    el.className = 'node fa d'+fa.depth + (fa.depth===0 ? ' root' : '') + (fa.health==='-' ? ' h-none' : '');
+    el.style.setProperty('--hc', hc);
+    el.innerHTML = `<div class="row">${tileHTML(n.type, tileColor(n))}<span class="lvl">${esc(fa.level)}</span>
+        <span class="hpill" style="background:color-mix(in srgb,${hc} 18%,transparent)"><i style="background:${hc}"></i>${hl}</span></div>
+      <div class="name">${esc(n.name)}</div>
+      <div class="row meta"><span class="av" style="background:${AVATAR[hashStr(owner)%AVATAR.length]}">${initials(owner)}</span>
+        <span>${esc(owner)}</span><span class="sp"></span><span>${fa.children.length ? fa.children.length+' sub' : esc(fa.status)}</span></div>
+      ${usesPills(fa) ? pillsHTML(n) : ''}
+      <i class="pin"></i>`;
+  } else if (n.type==='user'){
+    el.className = 'node person';
+    el.innerHTML = `<span class="avatar" style="background:${AVATAR[hashStr(n.name)%AVATAR.length]}">${initials(n.name)}</span><span class="lbl">${esc(n.name)}</span><i class="pin"></i>`;
+  } else {
+    const st = itemStatus(n.spec);
+    el.className = 'node' + (st ? ' has-st' : '');
+    if (st) el.style.setProperty('--sc', st.color);
+    el.innerHTML = `${tileHTML(n.type, tileColor(n))}<span class="txt"><span class="lbl">${esc(n.name)}</span>${isFund(n.type) ? `<span class="val">${esc(fundValue(n.spec))}</span>` : ''}${stHTML(st)}</span><i class="pin"></i>`;
+  }
+  el.title = el.title || overline(n);
+  el.addEventListener('pointerdown', ev => startNodeDrag(ev, n));
+  el.addEventListener('dblclick', ev => { ev.stopPropagation(); if (EXPAND[n.type] && !LIVE) { expand(n,'nbr'); refreshUI(); } });
+  return el;
+}
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+const isVirtual = n => n.type==='more' || n.type==='cat';
+function visible(n){ if (isVirtual(n)) { const p = S.nodes.get(n.moreOf); return !p || visible(p); } return !S.hiddenTypes.has(n.type); }
+
+/* Category nodes: when a focus area is selected, its unopened categories appear around it on the canvas.
+   Clicking one reveals that category's objects. Other focus areas stay collapsed until selected. */
+function syncStubs(){
+  let fa = currentFa();
+  if (fa && usesPills(fa.fa)) fa = null;   // themes and initiatives carry their categories as pills on the card
+  [...S.nodes.values()].filter(n => n.type==='cat' && (!fa || n.moreOf!==fa.id || S.expanded.has(fa.id+'|'+n.spec.catKey)))
+    .forEach(removeNode);
+  if (!fa) return;
+  let added = false;
+  CATS.forEach(c => {
+    const id = 'cat:'+fa.id+':'+c.key;
+    if (S.nodes.has(id) || S.expanded.has(fa.id+'|'+c.key)) return;
+    const count = generate(fa, c.key).length; if (!count) return;
+    const m = addNode({type:'cat', key:id, name:c.label, catKey:c.key, count, cat:c}, fa, 'stub|'+fa.id);
+    m.moreOf = fa.id; m.el.classList.add('pop');
+    addEdge(fa, m, '', 'focus', 'stub|'+fa.id, 'stub');
+    added = true;
+  });
+  if (added) reheat(0.5);
+}
+/* A click on a focus area selects it and opens its sub-focus areas; a click on the selected one closes them again. */
+function clickNode(n){
+  if (n.fa && n.fa.depth===0 && !isDefault()) { resetGraph(); return; }   // the strategy card is the way back to the start
+  if (n.fa) isolate(n);
+  if (n.fa && n.fa.children.length){
+    const open = S.expanded.has(n.id+'|sub');
+    if (S.selected === n.id || !open) expand(n, 'sub');
+  }
+  select(n.id);
+}
+function openStub(m){
+  const fa = S.nodes.get(m.moreOf); const key = m.spec.catKey;
+  removeNode(m); expand(fa, key); S.selected = fa.id; refreshUI(); focusCamera(fa);
+}
+
+/* ---------- lineage, isolation, reset ---------- */
+const ownerOf = k => !k || !k.includes('|') ? null : k.startsWith('stub|') ? k.slice(5) : k.split('|')[0];
+/* the node, then whatever revealed it, up to the strategy (nearest first) */
+function lineage(n){
+  const s = new Set(); let c = n;
+  while (c && !s.has(c.id)){ s.add(c.id); const o = ownerOf(c.spawnKey); c = o ? S.nodes.get(o) : null; }
+  return s;
+}
+/* Selecting a focus area closes everything outside its branch: siblings' sub-trees and every category
+   opened elsewhere. Its ancestors keep only their sub-focus areas, so the path to it stays on the canvas. */
+function isolate(n){
+  const lin = lineage(n);
+  [...S.expanded].forEach(k => {
+    if (!S.expanded.has(k)) return;
+    const o = ownerOf(k), cat = k.slice(o.length+1);
+    if (o === n.id) return;
+    if (lin.has(o) && cat === 'sub') return;
+    collapse(k);
+  });
+}
+const isDefault = () => [...S.expanded].every(k => k === root.id+'|sub') && S.expanded.has(root.id+'|sub');
+function placePriorities(){
+  [...S.nodes.values()].filter(n => n.fa && n.fa.depth===1).forEach((p,i,arr) => {
+    const a = i/arr.length*Math.PI*2 - Math.PI/2; p.x = Math.cos(a)*RING[1]; p.y = Math.sin(a)*RING[1]; p.vx = p.vy = 0;
+  });
+}
+const defaultSet = () => [...S.nodes.values()].filter(n => (n.fa && n.fa.depth<=1) || (n.type==='cat' && n.moreOf===root.id));
+/* Back to the start: strategy, its five priorities and its category nodes, default camera. */
+function resetGraph(){
+  closePop();
+  [...S.expanded].filter(k => k !== root.id+'|sub').forEach(k => S.expanded.has(k) && collapse(k));
+  if (!S.expanded.has(root.id+'|sub')) expand(root, 'sub');
+  S.nodes.forEach(n => n.pinned = false);
+  root.x = root.y = 0; root.vx = root.vy = 0; placePriorities();
+  select(root.id); reheat(0.5);
+  fit(defaultSet(), 650);
+}
+/* Category drill-down: glide the camera to the focus area, its parent and what it just revealed. */
+function focusCamera(fa){
+  clearTimeout(S.camT);
+  S.camT = setTimeout(() => {
+    const lin = lineage(fa), parent = [...lin][1];
+    const set = [...S.nodes.values()].filter(m => m===fa || m.id===parent || (lineage(m).has(fa.id) && !(m.fa && m!==fa)));
+    fit(set, 700);
+  }, 420);
+}
+/* Focus mode: when the nearest focus area of the selection has a category open, only its lineage stays strong. */
+function focusSet(){
+  const sel = S.selected && S.nodes.get(S.selected); if (!sel) return null;
+  let anchor = null; for (const id of lineage(sel)){ const m = S.nodes.get(id); if (m && m.fa){ anchor = m; break; } }
+  if (!anchor) return null;
+  if (![...S.expanded].some(k => ownerOf(k)===anchor.id && !k.endsWith('|sub'))) return null;
+  const set = lineage(anchor);
+  S.nodes.forEach(m => { if (lineage(m).has(anchor.id)) set.add(m.id); });
+  return set;
+}
+
+/* ---------- category pills and popover (themes and initiatives) ---------- */
+const usesPills = fa => !!fa;   // every focus area card carries its categories as pills (no satellite nodes)
+const PILL_CATS = ['asks','ideas','work','risks','goals','funds'];
+function pillsHTML(n){
+  return `<div class="pills">${PILL_CATS.filter(k => S.showFunds || k!=='funds').map(k => { const c = CAT_BY_KEY[k], live = !!(LIVE && n.fa);
+    if (live && k==='funds'){ const r = S.showFunds && roiOf(n); return r ? roiPill(r) : ''; }
+    const cnt = live && k==='work' ? n.fa.live.workCount : generate(n, k).length; if (!cnt) return '';
+    const ru = k==='asks' ? null : catRollup(n, k);
+    let h = `<span class="pill" data-pill="${k}" title="Show ${c.label.toLowerCase()}${ru ? ' · '+ru.title : ''}"><span class="dot" style="background:${c.color}">${svgGlyph(c.glyph)}</span>${c.label}<b>${cnt}</b>${ru ? `<i class="sd" style="background:${ru.color}"></i>` : ''}</span>`;
+    if (k==='funds') h += roiPill(roiOf(n));
+    return h; }).join('')}</div>`;
+}
+const roiPill = r => `<span class="pill roi" data-pill="roi" style="--sc:${r.color}" title="Return on investment: benefits against costs${r.live ? '' : ', 2026 to 2028'}"><span class="dot" style="background:${r.color}">${svgGlyph('benefit')}</span>ROI<b>${r.pct}</b></span>`;
+const popsEl = document.getElementById('pops');
+function openPop(n, cat){
+  if (S.pop && S.pop.id===n.id && S.pop.cat===cat){ closePop(); draw(); return; }
+  S.pop = {id:n.id, cat}; renderPop();
+  // bring the card and its popover into view, readable
+  const box = popsEl.firstChild, ph = box ? box.offsetHeight : 260;
+  fit([{x:n.x + 24, y:n.y + (ph+8)/2, w:Math.max(n.w, 340) + 48, h:n.h + ph + 8, type:'pop'}], 550);
+}
+function closePop(){ S.pop = null; popsEl.innerHTML = ''; }
+function renderPop(){
+  if (!S.pop) { popsEl.innerHTML = ''; return; }
+  const n = S.nodes.get(S.pop.id); if (!n) { closePop(); return; }
+  if (S.pop.cat==='roi'){
+    const r = roiOf(n);
+    popsEl.innerHTML = `<div class="fpop"><div class="ph"><span class="tile" style="background:${r.color}">${svgGlyph('benefit')}</span><span>ROI</span>
+      <span class="sp"></span><button class="x" title="Close">×</button></div>${roiPopHTML(n)}
+      ${LIVE ? (n.fa.url ? '<div class="pf"><button data-open>Open Funds in Focus ↗</button></div>' : '') : `<div class="pf"><button data-all>${S.expanded.has(n.id+'|funds') ? 'Hide funds from canvas' : 'Show costs and benefits on canvas'}</button></div>`}</div>`;
+    const box = popsEl.firstChild;
+    box.addEventListener('pointerdown', ev => ev.stopPropagation()); box.addEventListener('wheel', ev => ev.stopPropagation());
+    box.querySelector('.x').onclick = () => { closePop(); draw(); };
+    const o = box.querySelector('[data-open]'); if (o) o.onclick = () => openUrl(n.fa.url);
+    if (box.querySelector('[data-all]')) box.querySelector('[data-all]').onclick = () => { collapse(n.id+'|pick:funds'); closePop(); expand(n, 'funds'); select(n.id); if (S.expanded.has(n.id+'|funds')) focusCamera(n); };
+    positionPop(); return;
+  }
+  if (LIVE && n.fa && S.pop.cat==='work'){
+    const cnt = n.fa.live.workCount;
+    popsEl.innerHTML = `<div class="fpop"><div class="ph"><span class="tile" style="background:${CAT_BY_KEY.work.color}">${svgGlyph('workitem')}</span><span>Work</span>
+      <span style="font:11px var(--mono);color:var(--subtlest)">${cnt}</span><span class="sp"></span><button class="x" title="Close">×</button></div>
+      <div class="roi">${cnt} work item${cnt===1?' is':'s are'} linked to this focus area in Focus. Focus's API gives the count but not the items, so they are not drawn here.</div>
+      ${n.fa.url ? `<div class="pf"><button data-open>Open in Focus ↗</button></div>` : ''}</div>`;
+    const box = popsEl.firstChild;
+    box.addEventListener('pointerdown', ev => ev.stopPropagation()); box.addEventListener('wheel', ev => ev.stopPropagation());
+    box.querySelector('.x').onclick = () => { closePop(); draw(); };
+    const o = box.querySelector('[data-open]'); if (o) o.onclick = () => openUrl(n.fa.url);
+    positionPop(); return;
+  }
+  const c = CAT_BY_KEY[S.pop.cat], items = generate(n, S.pop.cat), onCanvas = S.expanded.has(n.id+'|'+c.key);
+  popsEl.innerHTML = `<div class="fpop">
+    <div class="ph"><span class="tile" style="background:${c.color}">${svgGlyph(c.glyph)}</span><span>${c.label}</span>
+      <span style="font:11px var(--mono);color:var(--subtlest)">${items.length}</span><span class="sp"></span><button class="x" title="Close">×</button></div>
+    ${c.key==='funds' ? `<div class="pseg">${segHTML()}</div>` : ''}
+    <div class="pl">${items.map((sp,i) => { const placed = sp.nid && S.nodes.has(sp.nid);
+      return `<button class="pi${placed?' on':''}" data-i="${i}" title="${sp.target ? 'Go to the focus area this ask is for' : placed?'On the canvas: select it':'Put it on the canvas'}">${tileHTML(sp.type, PRODUCTS[T[sp.type].product].color)}
+        <span class="nm">${esc(sp.name)}${sp.target ? `<span class="tg">→ ${esc(FA_BY_ID[sp.target].name)}</span>` : ''}${linkTag(sp)}${stHTML(itemStatus(sp))}</span>${isFund(sp.type) ? `<span class="v">${esc(fundValue(sp))}</span>` : ''}${sp.target ? '<span class="go">Open ›</span>' : ''}</button>`; }).join('')}</div>
+    <div class="pf"><button data-all>${onCanvas ? 'Hide from canvas' : 'Show all on canvas'}</button>${(c.key==='ideas' || c.key==='work') && !LIVE ? `<button data-both title="Ideas and work on the canvas, with the links between them">Show ideas with work</button>` : ''}</div></div>`;
+  const box = popsEl.firstChild;
+  box.addEventListener('pointerdown', ev => ev.stopPropagation());
+  box.addEventListener('wheel', ev => ev.stopPropagation());
+  box.querySelector('.x').onclick = () => { closePop(); draw(); };
+  bindSeg(box);
+  box.querySelectorAll('.pi').forEach(b => b.onclick = () => { const sp = items[+b.dataset.i]; sp.target ? goToFa(sp.target) : pickItem(n, S.pop.cat, sp); });
+  const both = box.querySelector('[data-both]'); if (both) both.onclick = () => {
+    ['ideas','work'].forEach(k => { collapse(n.id+'|pick:'+k); if (!S.expanded.has(n.id+'|'+k)) expand(n, k); });
+    closePop(); select(n.id); focusCamera(n);
+  };
+  box.querySelector('[data-all]').onclick = () => {
+    const cat = S.pop.cat; collapse(n.id+'|pick:'+cat); closePop();
+    expand(n, cat); select(n.id); if (S.expanded.has(n.id+'|'+cat)) focusCamera(n);
+  };
+  positionPop();
+}
+function positionPop(){
+  if (!S.pop) return; const n = S.nodes.get(S.pop.id), box = popsEl.firstChild; if (!n || !box) return;
+  box.style.transform = `translate(${(n.x - n.w/2).toFixed(1)}px,${(n.y + n.h/2 + 8).toFixed(1)}px)`;
+}
+/* Navigate to a focus area anywhere in the hierarchy: open the path to it, close everything else,
+   select it (the detail panel shows it) and glide the camera there. */
+function goToFa(faId){
+  closePop();
+  const chain = []; let c = FA_BY_ID[faId]; while (c.parent){ chain.unshift(c.parent); c = FA_BY_ID[c.parent]; }
+  chain.forEach(id => { const pn = S.nodes.get('fa:'+id); if (pn && !S.expanded.has(pn.id+'|sub')) expand(pn, 'sub'); });
+  const t = S.nodes.get('fa:'+faId); if (!t) return;
+  isolate(t); select(t.id); reheat(0.6);
+  t.el.classList.remove('flash'); void t.el.offsetWidth; t.el.classList.add('flash');
+  clearTimeout(S.camT);
+  S.camT = setTimeout(() => fit([t, S.nodes.get('fa:'+FA_BY_ID[faId].parent)].filter(Boolean), 700), 450);
+}
+/* one item from the popover goes on the canvas, linked to its focus area */
+function pickItem(fa, cat, spec){
+  if (spec.nid && S.nodes.has(spec.nid)) { select(spec.nid); return; }
+  const key = fa.id+'|pick:'+cat; S.expanded.add(key);
+  placeItem(fa, spec, key, cat);
+  const m = [...S.nodes.values()].filter(x => x.spawnKey===key).pop(); spec.nid = m.id;
+  reheat(0.5); select(m.id); focusCamera(fa);
+}
+
+/* Where the line from a's centre towards b leaves a's card (its bounding box plus a 3 px gap).
+   Returns null when the two cards overlap, so no line is drawn across a card. */
+function borderPoint(a, b){
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const hw = a.w/2 + 3, hh = a.h/2 + 3;
+  if (!dx && !dy) return null;
+  const t = Math.min(dx ? hw/Math.abs(dx) : Infinity, dy ? hh/Math.abs(dy) : Infinity);
+  const bw = b.w/2 + 3, bh = b.h/2 + 3;
+  if (Math.abs(dx) < hw + bw && Math.abs(dy) < hh + bh) return null;
+  return [a.x + dx*t, a.y + dy*t];
+}
+function draw(){
+  const sel = S.selected, q = S.query.trim().toLowerCase();
+  const focus = focusSet();
+  const nbrs = new Set();
+  if (sel) S.edges.forEach(e => { if (e.a===sel) nbrs.add(e.b); if (e.b===sel) nbrs.add(e.a); });
+  S.nodes.forEach(n => {
+    const show = visible(n);
+    n.el.style.display = show ? '' : 'none';
+    n.el.style.transform = `translate(${(n.x - n.w/2).toFixed(1)}px,${(n.y - n.h/2).toFixed(1)}px)`;
+    n.el.classList.toggle('sel', n.id===sel);
+    n.el.classList.toggle('pinned', n.pinned);
+    const dimByQuery = q && !n.name.toLowerCase().includes(q) && !(T[n.type] && T[n.type].label.toLowerCase().includes(q));
+    const dimByType = S.hoverType && n.type !== S.hoverType;
+    n.el.classList.toggle('dim', !!(dimByQuery || dimByType));
+    n.el.classList.toggle('hl', !!(S.hoverType && n.type===S.hoverType));
+    n.el.classList.toggle('faded', !!(focus && !focus.has(n.id)));
+    if (n.fa && usesPills(n.fa)) n.el.querySelectorAll('[data-pill]').forEach(p => p.classList.toggle('on',
+      S.expanded.has(n.id+'|'+p.dataset.pill) || !!(S.pop && S.pop.id===n.id && S.pop.cat===p.dataset.pill)));
+  });
+  positionPop();
+  labelsEl.innerHTML = '';
+  S.edges.forEach(e => {
+    const a = S.nodes.get(e.a), b = S.nodes.get(e.b);
+    if (!a || !b) return;
+    const show = visible(a) && visible(b);
+    const p1 = borderPoint(a, b), p2 = borderPoint(b, a);
+    const overlapping = !p1 || !p2;
+    const d = overlapping ? '' : `M${p1[0].toFixed(1)} ${p1[1].toFixed(1)}L${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
+    e.path.setAttribute('d', d); e.hit.setAttribute('d', d);
+    e.path.style.display = e.hit.style.display = show ? '' : 'none';
+    const hi = sel && (e.a===sel || e.b===sel);
+    e.path.classList.toggle('hi', !!hi);
+    e.path.classList.toggle('dim', !!(sel && !hi && S.nodes.size > 30));
+    e.path.classList.toggle('faded', !!(focus && !(focus.has(e.a) && focus.has(e.b))));
+    if (hi && show && e.verb){
+      const lab = document.createElement('div');
+      lab.className = 'elabel' + (e.api==='focus' ? ' fapi' : '');
+      lab.textContent = e.verb;
+      if (overlapping) return;
+      lab.style.left = ((p1[0]+p2[0])/2)+'px'; lab.style.top = ((p1[1]+p2[1])/2)+'px';
+      labelsEl.appendChild(lab);
+    }
+  });
+}
+
+/* =====================================================================================
+   6. Force layout
+   ===================================================================================== */
+const RING = [0, 400, 820, 1220];
+function reheat(a){ S.alpha = Math.max(S.alpha, a); if (!S.running) { S.running = true; requestAnimationFrame(tick); } }
+function tick(){
+  const arr = [...S.nodes.values()].filter(visible);
+  const alpha = S.alpha;
+  for (let i=0;i<arr.length;i++){
+    const p = arr[i];
+    for (let j=i+1;j<arr.length;j++){
+      const q = arr[j];
+      let dx = q.x-p.x, dy = q.y-p.y; let d2 = dx*dx+dy*dy;
+      if (d2 < 0.01){ dx = Math.random()-.5; dy = Math.random()-.5; d2 = .5; }
+      const d = Math.sqrt(d2);
+      let f = 9000/d2;
+      const min = p.r + q.r + 34;           // card radius plus a clear gap, so cards and labels never touch
+      if (d < min) f += (min-d)*0.32;
+      const fx = dx/d*f, fy = dy/d*f;
+      p.vx -= fx; p.vy -= fy; q.vx += fx; q.vy += fy;
+    }
+  }
+  S.edges.forEach(e => {
+    const a = S.nodes.get(e.a), b = S.nodes.get(e.b);
+    if (!a || !b || !visible(a) || !visible(b)) return;
+    const dx = b.x-a.x, dy = b.y-a.y, d = Math.sqrt(dx*dx+dy*dy)||1;
+    const L = e.len + (a.r+b.r)*0.7;
+    const f = (d-L)*0.035;
+    const fx = dx/d*f, fy = dy/d*f;
+    a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy;
+  });
+  arr.forEach(n => {
+    if (n.fa){ // keep each level on its own ring: Strategy in the centre, then Priority, Theme, Initiative
+      const r = Math.hypot(n.x, n.y) || 1, target = RING[n.fa.depth];
+      const f = (target - r)*0.06;
+      n.vx += n.x/r*f; n.vy += n.y/r*f;
+      if (n.fa.depth===0){ n.vx -= n.x*0.05; n.vy -= n.y*0.05; }
+    }
+    n.vx -= n.x*0.0018; n.vy -= n.y*0.0018;
+    if (n.pinned || n===S.dragNode){ n.vx = n.vy = 0; return; }
+    n.vx *= 0.62; n.vy *= 0.62;
+    const sp = Math.hypot(n.vx,n.vy), max = 40;
+    if (sp > max){ n.vx *= max/sp; n.vy *= max/sp; }
+    n.x += n.vx*alpha; n.y += n.vy*alpha;
+  });
+  draw();
+  S.alpha *= 0.982;
+  if (S.alpha > 0.015 || S.dragNode) requestAnimationFrame(tick); else S.running = false;
+}
+
+/* =====================================================================================
+   7. Pan, zoom, drag, select
+   ===================================================================================== */
+const canvas = document.getElementById('canvas'), world = document.getElementById('world');
+function applyView(){
+  world.style.transform = `translate(${S.tx}px,${S.ty}px) scale(${S.k})`;
+  const z = S.k < 0.38 ? 'far' : S.k < 0.62 ? 'mid' : 'near';
+  if (z !== S.zoomLevel){
+    S.zoomLevel = z;
+    canvas.classList.toggle('z-mid', z!=='near'); canvas.classList.toggle('z-far', z==='far');
+    S.nodes.forEach(n => { n.w = n.el.offsetWidth; n.h = n.el.offsetHeight; });
+    draw();
+  }
+  const t = `translate(${S.tx} ${S.ty}) scale(${S.k})`;
+  document.getElementById('gMajor').setAttribute('patternTransform', t);
+  document.getElementById('gMinor').setAttribute('patternTransform', '');
+}
+function toWorld(cx, cy){ const r = canvas.getBoundingClientRect(); return [(cx - r.left - S.tx)/S.k, (cy - r.top - S.ty)/S.k]; }
+function zoomAt(cx, cy, factor){
+  const r = canvas.getBoundingClientRect(); const px = cx - r.left, py = cy - r.top;
+  const k = Math.min(2.5, Math.max(0.15, S.k*factor)); const f = k/S.k;
+  S.tx = px - (px - S.tx)*f; S.ty = py - (py - S.ty)*f; S.k = k; applyView();
+}
+function fit(subset, ms){
+  const arr = (subset || [...S.nodes.values()]).filter(visible); if (!arr.length) return;
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  arr.forEach(n => { x0=Math.min(x0,n.x-n.w/2); x1=Math.max(x1,n.x+n.w/2); y0=Math.min(y0,n.y-n.h/2); y1=Math.max(y1,n.y+n.h/2); });
+  const r = canvas.getBoundingClientRect();
+  const left = 320, right = document.getElementById('detail').classList.contains('open') ? 360 : 70, pad = 40;
+  const W = r.width - left - right - pad*2, H = r.height - 90 - pad*2;
+  const k = Math.min(1.25, Math.max(0.15, Math.min(W/(x1-x0), H/(y1-y0))));
+  const t = {k, tx: left + pad + (W - (x1-x0)*k)/2 - x0*k, ty: pad + (H - (y1-y0)*k)/2 - y0*k};
+  if (!ms){ Object.assign(S, t); applyView(); return; }
+  /* glide: interpolate the world point under the screen centre and the scale, eased */
+  cancelAnimationFrame(S.camRaf);
+  const cx = r.width/2, cy = r.height/2, s0 = {k:S.k, wx:(cx-S.tx)/S.k, wy:(cy-S.ty)/S.k}, s1 = {k, wx:(cx-t.tx)/k, wy:(cy-t.ty)/k};
+  const t0 = performance.now();
+  const step = now => {
+    const p = Math.min(1, (now-t0)/ms), e = 1 - Math.pow(1-p, 3);
+    S.k = s0.k * Math.pow(s1.k/s0.k, e);
+    const wx = s0.wx + (s1.wx-s0.wx)*e, wy = s0.wy + (s1.wy-s0.wy)*e;
+    S.tx = cx - wx*S.k; S.ty = cy - wy*S.k; applyView();
+    if (p < 1) S.camRaf = requestAnimationFrame(step);
+  };
+  S.camRaf = requestAnimationFrame(step);
+}
+function home(){ resetGraph(); }
+function homeView(){ select(root.id); fit(defaultSet()); }
+function centerOn(n){
+  const r = canvas.getBoundingClientRect();
+  S.tx = (320 + (r.width-320-360)/2) - n.x*S.k; S.ty = r.height/2 - n.y*S.k; applyView();
+}
+
+let pan = null;
+canvas.addEventListener('pointerdown', ev => {
+  if (ev.target.closest('.panel') || ev.target.closest('.node') || ev.target.closest('.fpop')) return;
+  cancelAnimationFrame(S.camRaf);
+  pan = {x:ev.clientX, y:ev.clientY, tx:S.tx, ty:S.ty, moved:false};
+  canvas.classList.add('panning'); canvas.setPointerCapture(ev.pointerId);
+});
+canvas.addEventListener('pointermove', ev => {
+  if (S.dragNode){
+    const [wx,wy] = toWorld(ev.clientX, ev.clientY);
+    const n = S.dragNode; n.x = wx - S.dragOff[0]; n.y = wy - S.dragOff[1];
+    if (Math.hypot(ev.clientX-S.dragStart[0], ev.clientY-S.dragStart[1]) > 3) S.dragMoved = true;
+    reheat(0.25); return;
+  }
+  if (!pan) return;
+  S.tx = pan.tx + ev.clientX - pan.x; S.ty = pan.ty + ev.clientY - pan.y;
+  if (Math.abs(ev.clientX-pan.x)+Math.abs(ev.clientY-pan.y) > 3) pan.moved = true;
+  applyView();
+});
+canvas.addEventListener('pointerup', ev => {
+  if (S.dragNode){
+    const n = S.dragNode; S.dragNode = null;
+    if (S.dragMoved) n.pinned = true;
+    else if (S.dragPill){ if (S.selected !== n.id) { isolate(n); select(n.id); } openPop(n, S.dragPill); }
+    else if (n.type==='more') revealMore(n); else if (n.type==='cat') openStub(n); else clickNode(n);
+    draw(); return;
+  }
+  if (pan && !pan.moved) select(null);
+  pan = null; canvas.classList.remove('panning');
+});
+canvas.addEventListener('wheel', ev => { if (ev.target.closest('.panel')) return; ev.preventDefault();
+  cancelAnimationFrame(S.camRaf); zoomAt(ev.clientX, ev.clientY, Math.exp(-ev.deltaY*0.0015)); }, {passive:false});
+function startNodeDrag(ev, n){
+  if (ev.button !== 0) return;
+  ev.stopPropagation();
+  const [wx,wy] = toWorld(ev.clientX, ev.clientY);
+  S.dragNode = n; S.dragOff = [wx-n.x, wy-n.y]; S.dragStart = [ev.clientX, ev.clientY]; S.dragMoved = false;
+  const pill = ev.target.closest('[data-pill]'); S.dragPill = pill ? pill.dataset.pill : null;
+  canvas.setPointerCapture(ev.pointerId);
+}
+
+function select(id){
+  if (S.pop && S.pop.id !== id) closePop();
+  S.selected = id;
+  const n = id && S.nodes.get(id);
+  if (n && n.fa) S.activeFa = n.id;
+  refreshUI();
+}
+
+/* =====================================================================================
+   8. Side panel (EntityCategorySidebar), catalogue, detail panel
+   ===================================================================================== */
+function currentFa(){ const n = S.selected && S.nodes.get(S.selected); return n && n.fa ? n : null; }
+
+function renderSidebar(){
+  const sel = S.selected && S.nodes.get(S.selected);
+  const chip = document.getElementById('selChip');
+  chip.innerHTML = sel
+    ? `${tileHTML(sel.type, tileColor(sel))}<span>${esc(sel.name)}</span>`
+    : `<span style="color:var(--subtlest)">Select a node on the canvas</span>`;
+  const fa = currentFa();
+  if (sel && isVirtual(sel)) return;
+  const cats = document.getElementById('cats');
+  let html = '';
+  const row = (c, n) => {
+    const liveWork = !!(LIVE && n && n.fa && c.key==='work');
+    const count = n ? (liveWork ? n.fa.live.workCount : generate(n, c.key).length) : 0;
+    const on = n && S.expanded.has(n.id+'|'+c.key);
+    return `<button class="cat${on?' on':''}" data-cat="${c.key}" ${!n || !count || liveWork ? 'disabled' : ''} title="${liveWork ? 'Focus gives the number of linked work items, not the items' : 'Source: ' + esc(c.api)}">
+      <span class="tile" style="background:${c.color}">${svgGlyph(c.glyph)}</span>
+      <span class="name">${c.label}</span>
+      <span class="count">${n ? count : '–'}</span></button>`;
+  };
+  if (!fa) html += `<div class="hint" style="padding-top:10px">${sel ? 'These categories apply to focus areas. Double-click this node to see what it connects to.' : 'Select a focus area to reveal what is connected to it.'}</div>`;
+  CATS.forEach(c => { if (c.key==='funds' && !S.showFunds) return; if (LIVE && (c.key==='funds' || c.key==='risks')) return; html += row(c, fa); if (c.key==='funds' && fa && generate(fa,'funds').length) html += fundsSummary(fa); });
+  if (sel && EXPAND[sel.type] && !LIVE){
+    const on = S.expanded.has(sel.id+'|nbr');
+    html += `<div class="sec">More connections</div>
+      <button class="cat${on?' on':''}" data-cat="nbr" title="Owner, watchers, positions, organisations and other Teamwork Graph links">
+      <span class="tile" style="background:${tileColor(sel)}">${svgGlyph('link')}</span>
+      <span class="name">${on?'Hide':'Show'} linked objects</span>
+      <span class="count">${generate(sel,'nbr').length}</span></button>`;
+  }
+  cats.innerHTML = html;
+  bindSeg(cats);
+  cats.querySelectorAll('.cat:not([disabled])').forEach(b => b.onclick = () => {
+    const n = b.dataset.cat==='nbr' ? sel : fa; expand(n, b.dataset.cat); refreshUI();
+    if (b.dataset.cat!=='nbr' && S.expanded.has(n.id+'|'+b.dataset.cat)) focusCamera(n);
+  });
+}
+
+function renderCatalog(){
+  const counts = {}; S.nodes.forEach(n => counts[n.type] = (counts[n.type]||0)+1);
+  const present = TWG_TYPES.filter(t => counts[t]).length;
+  document.getElementById('covBar').style.width = (present/TWG_TYPES.length*100)+'%';
+  document.getElementById('covTxt').textContent = `${present} of ${TWG_TYPES.length} on canvas`;
+  document.getElementById('covNote').textContent = `${present}/${TWG_TYPES.length}`;
+  const cat = document.getElementById('catalog');
+  const openState = {}; cat.querySelectorAll('details').forEach(d => openState[d.dataset.p] = d.open);
+  let html = '';
+  Object.entries(PRODUCTS).forEach(([p, meta]) => {
+    const types = TYPE_ROWS.filter(r => r[2]===p).map(r => r[0]);
+    if (!types.length) return;
+    const on = types.filter(t => counts[t]).length;
+    html += `<details class="grp" data-p="${p}" ${openState[p] ? 'open' : ''}><summary>
+      <svg class="chev" width="10" height="10" viewBox="0 0 10 10"><path d="M3 1.5L6.5 5 3 8.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+      <span class="sw" style="background:${meta.color}"></span>${meta.label}<span class="n">${on}/${types.length}</span></summary>`;
+    types.forEach(t => {
+      const c = counts[t]||0;
+      html += `<div class="otype${c?'':' zero'}${S.hiddenTypes.has(t)?' off':''}" data-t="${t}" title="Click to hide or show · hover to highlight">
+        ${tileHTML(t, meta.color)}<span>${T[t].label}</span><span class="c">${c}</span></div>`;
+    });
+    html += `</details>`;
+  });
+  cat.innerHTML = html;
+  cat.querySelectorAll('.otype').forEach(el => {
+    const t = el.dataset.t;
+    el.onclick = () => { S.hiddenTypes.has(t) ? S.hiddenTypes.delete(t) : S.hiddenTypes.add(t); refreshUI(); reheat(0.2); };
+    el.onmouseenter = () => { S.hoverType = t; draw(); };
+    el.onmouseleave = () => { S.hoverType = null; draw(); };
+  });
+}
+
+function badge(e){
+  if (e.api==='focus') return `<span class="badge fapi">Focus API</span>`;
+  return e.documented ? `<span class="badge doc">TWG · documented</span>` : `<span class="badge">TWG · illustrative</span>`;
+}
+function fakeAri(n){
+  const [prod, seg] = T[n.type].ari.split('::');
+  if (prod==='mercury') return `ari:cloud:mercury:<cloudId>:${seg}/workspace/<workspaceId>/${shortId(n.id)}-…`;
+  if (n.type==='user') return `ari:cloud:identity::user/${shortId(n.id)}…`;
+  return `ari:cloud:${prod}:<cloudId>:${seg}/${shortId(n.id)}`;
+}
+function renderDetail(){
+  const d = document.getElementById('detail');
+  const n = S.selected && S.nodes.get(S.selected);
+  if (!n || isVirtual(n)){ d.classList.remove('open'); return; }
+  d.classList.add('open');
+  const t = T[n.type];
+  const rows = [];
+  if (n.fa){
+    const [hl, hc] = HEALTH[n.fa.health];
+    rows.push(['Type', n.fa.level], ['Health', `<span class="loz" style="background:color-mix(in srgb,${hc} 18%,transparent)"><i style="background:${hc}"></i>${hl}</span>`],
+      ['Status', n.fa.status], ['Owner', esc(faOwner(n.fa))], ['Path', FA_LINKS(n.fa)],
+      ['Sub-focus areas', n.fa.children.length ? `<div class="sublist">${n.fa.children.map(faLink).join('')}</div>` : 'None']);
+  } else if (n.type==='focus_risk'){
+    rows.push(['Status', locHTML(itemStatus(n.spec))],['Impact','HIGH (2)'],['Likelihood','LIKELY (2)']);
+  } else if (n.type==='focus_cost'){
+    const v = fundVariance(n.spec);
+    rows.push(['Status', locHTML(itemStatus(n.spec))],[v.planLabel, money(v.plan)],['Forecast 2026', money(v.fc)],['Variance', `<span style="color:${itemStatus(n.spec).color}">${v.txt}</span>`]);
+    rows.push(['Expenditure', n.name.includes('Capex') ? 'Capex' : 'Opex'],['Cost type', n.name.includes('Contractor') ? 'People' : n.name.includes('Cloud') ? 'Technology' : 'Vendor']);
+  } else if (n.type==='focus_benefit'){
+    const v = fundVariance(n.spec);
+    rows.push(['Status', locHTML(itemStatus(n.spec))],[v.planLabel, money(v.plan)],['Forecast 2026', money(v.fc)],['Variance', `<span style="color:${itemStatus(n.spec).color}">${v.txt}</span>`]);
+    rows.push(['Benefit type', n.name.includes('revenue') ? 'Revenue' : 'Cost saving']);
+  } else if (n.type==='focus_ask'){
+    rows.push(['Status', locHTML(itemStatus(n.spec))], ...(LIVE ? [] : [['Priority','High'],['Receiving','Platform Engineering']]));
+    if (n.spec.target) rows.push(['Target focus area', `<a href="#" class="tgo" data-fa="${n.spec.target}">${esc(FA_BY_ID[n.spec.target].name)} ›</a>`]);
+  } else if (n.type==='jpd_idea'){
+    rows.push(['Delivered by', n.spec.delivery && n.spec.delivery.length ? n.spec.delivery.map(w => esc(w.name)).join('<br>') : 'No delivery work yet']);
+  } else if (n.type==='jira_work_item' && n.spec.ideas && n.spec.ideas.length){
+    rows.push(['Delivers idea', n.spec.ideas.map(i => esc(i.name)).join('<br>')]);
+  } else if (n.type==='focus_change_proposal'){
+    rows.push(['Event','Q1 2027 portfolio review'],['Status','needs_review'],...(S.showFunds ? [['Funds requested','$400k']] : []));
+  }
+  if (!n.fa && !['focus_risk','focus_cost','focus_benefit','focus_ask'].includes(n.type)){ const st = itemStatus(n.spec); if (st) rows.unshift(['Status', locHTML(st)]); }
+  if (!n.fa){ const owner = [...lineage(n)].map(id => S.nodes.get(id)).find(m => m && m.fa); if (owner) rows.push(['Focus area', faLink(owner.faId)]); }
+  const inFocus = n.fa || t.product==='focus' || t.product==='focusapi';
+  const url = itemUrl(n);
+  rows.push(['Object type', `${esc(t.label)}${t.twg ? '' : ' <span class="badge fapi">not in TWG</span>'}`],
+    ['Where', url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${n.type==='goal' ? 'Goals' : 'Focus'} · ${esc(LIVE ? LIVE.siteName : 'Sample')} ↗</a>`
+      : inFocus ? (FOCUS_SITE ? `<a href="${FOCUS_SITE}" target="_blank" rel="noopener">${esc(LIVE.siteName)} · Focus ↗</a>` : 'Focus · fictional sample data') : esc(PRODUCTS[t.product].label)],
+    ['Technical ID', `<details class="ari"><summary>Show ARI</summary><code>${esc(fakeAri(n))}</code></details>`]);
+  const rels = [...S.edges.values()].filter(e => (e.a===n.id || e.b===n.id) && e.verb);
+  const hasNbr = !!EXPAND[n.type] && !LIVE, nbrOn = S.expanded.has(n.id+'|nbr');
+  d.innerHTML = `<div class="d-head">${tileHTML(n.type, tileColor(n))}<div><div class="t">${esc(overline(n))}</div><h2>${esc(n.name)}</h2>${n.fa ? '' : stHTML(itemStatus(n.spec))}</div>
+      <button class="iconbtn x" id="dClose" title="Close (Esc)">✕</button></div>
+    <div class="d-body">
+      <dl class="kv">${rows.map(([k,v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+      ${fundBreakdown(n)}
+      <div class="d-actions">
+        ${hasNbr ? `<button class="btn primary" id="dNbr">${nbrOn ? 'Hide' : 'Expand'} neighbours</button>` : ''}
+        <button class="btn" id="dCenter">Centre</button>
+        ${n.pinned ? `<button class="btn" id="dPin">Unpin</button>` : ''}
+        ${url || (inFocus && FOCUS_SITE) ? `<button class="btn" id="dOpen" title="In the Forge app this opens the object in its product">Open in ${n.fa || t.product==='focusapi' ? 'Focus' : PRODUCTS[t.product].label.split(' ')[0]} ↗</button>` : ''}
+      </div>
+      <div class="rels"><h3>Relationships on canvas (${rels.length})</h3>
+        ${rels.map(e => { const other = S.nodes.get(e.a===n.id ? e.b : e.a); if (!other) return '';
+          if (isVirtual(other)) return '';
+          return `<div class="rel" data-id="${esc(other.id)}">${tileHTML(other.type, tileColor(other))}
+            <div><span class="rt">${esc(e.rel)}</span><span class="rn">${esc(other.name)}</span> ${badge(e)}</div></div>`; }).join('')}
+      </div>
+    </div>`;
+  d.querySelector('#dClose').onclick = () => select(null);
+  const op = d.querySelector('#dOpen'); if (op) op.onclick = () => openUrl(url || (inFocus ? FOCUS_SITE : null));
+  bindSeg(d);
+  d.querySelector('#dCenter').onclick = () => centerOn(n);
+  const pin = d.querySelector('#dPin'); if (pin) pin.onclick = () => { n.pinned = false; reheat(0.3); refreshUI(); };
+  d.querySelectorAll('.tgo').forEach(a => a.onclick = ev => { ev.preventDefault(); goToFa(a.dataset.fa); });
+  const nb = d.querySelector('#dNbr'); if (nb) nb.onclick = () => { expand(n,'nbr'); refreshUI(); };
+  d.querySelectorAll('.rel').forEach(r => r.onclick = () => { select(r.dataset.id); centerOn(S.nodes.get(r.dataset.id)); });
+}
+const FOCUS_SITE = LIVE ? LIVE.site + '/focus/focus-areas' : null;   // the sample has no site to open
+const itemUrl = n => n.fa ? (n.fa.url || null) : (n.spec && n.spec.url) || null;
+function openUrl(u){ if (!u) return; if (window.FG_OPEN) window.FG_OPEN(u); else window.open(u, '_blank', 'noopener'); }
+const faLink = id => `<a href="#" class="tgo" data-fa="${id}" title="Go to this focus area">${esc(FA_BY_ID[id].name)}</a>`;
+function FA_LINKS(fa){ const p = []; let c = fa; while (c.parent){ c = FA_BY_ID[c.parent]; p.unshift(c.id); } return p.length ? p.map(faLink).join(' <span class="sepr">›</span> ') : '—'; }
+function FA_PATH(fa){ const p = []; let c = fa; while (c.parent){ c = FA_BY_ID[c.parent]; p.unshift(c.name); } return p.length ? esc(p.join(' › ')) : '—'; }
+
+function refreshUI(){
+  syncStubs();
+  renderSidebar(); renderCatalog(); renderDetail(); renderPop();
+  const n = S.selected && S.nodes.get(S.selected);
+  document.getElementById('crumb').innerHTML = n && n.fa && n.fa.depth ? (FA_PATH(n.fa)+' › ' + `<b>${esc(n.name)}</b>`) : '';
+  const real = [...S.nodes.values()].filter(n => !isVirtual(n)).length;
+  document.getElementById('stats').textContent = `${real} objects · ${[...S.edges.values()].filter(e => e.verb).length} relationships`;
+  draw();
+}
+
+/* tooltip on edges */
+const tip = document.getElementById('tip');
+function showTip(ev, e){ tip.innerHTML = `${esc(e.rel)}<span class="s">${e.api==='focus' ? 'Focus API link, not a Teamwork Graph relationship' : e.documented ? 'Teamwork Graph relationship (documented name)' : 'Teamwork Graph relationship (illustrative name)'}</span>`; tip.style.display='block'; moveTip(ev); }
+function moveTip(ev){ tip.style.left = (ev.clientX+12)+'px'; tip.style.top = (ev.clientY+12)+'px'; }
+function hideTip(){ tip.style.display='none'; }
+
+/* =====================================================================================
+   9. Reveal every object type (walks the graph breadth first)
+   ===================================================================================== */
+function revealAll(){
+  for (let guard=0; guard<120; guard++){
+    const present = new Set([...S.nodes.values()].map(n => n.type));
+    const missing = new Set(TWG_TYPES.filter(t => !present.has(t)));
+    if (!missing.size) break;
+    let done = false;
+    const options = [];
+    S.nodes.forEach(n => {
+      if (n.fa) CATS.forEach(c => options.push([n, c.key]));
+      if (EXPAND[n.type]) options.push([n, 'nbr']);
+    });
+    for (const [n, key] of options){
+      if (S.expanded.has(n.id+'|'+key)) continue;
+      const spec = key==='nbr' ? EXPAND[n.type] : key==='sub' ? [] : CAT_BY_KEY[key].items;
+      if (spec.some(s => missing.has(s[1]))){ expand(n, key); done = true; break; }
+    }
+    if (!done){
+      // step towards types that are only reachable two hops away
+      const hop = options.find(([n,key]) => !S.expanded.has(n.id+'|'+key) && key==='nbr' &&
+        EXPAND[n.type].some(s => EXPAND[s[1]] && EXPAND[s[1]].some(x => missing.has(x[1]))));
+      if (!hop) break;
+      expand(hop[0], hop[1]);
+    }
+  }
+  refreshUI(); reheat(1);
+  setTimeout(() => fit(), 1600);
+}
+
+/* =====================================================================================
+   10. Theme, search, keys, boot
+   ===================================================================================== */
+const themeBtn = document.getElementById('themeBtn');
+const SUN = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg>';
+const MOON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7z"/></svg>';
+function setTheme(t){ document.documentElement.dataset.theme = t; themeBtn.innerHTML = (t==='dark' ? SUN : MOON) + `<span>${t==='dark'?'Light':'Dark'}</span>`;
+  try { localStorage.setItem('focusGraphTheme', t); } catch(e){} }
+themeBtn.onclick = () => setTheme(document.documentElement.dataset.theme==='dark' ? 'light' : 'dark');
+let saved = null; try { saved = localStorage.getItem('focusGraphTheme'); } catch(e){}
+setTheme(saved || 'dark');
+
+/* Funds switch: hides Funds and ROI everywhere (badges, sidebar, popovers, canvas), for audiences
+   whose financials live elsewhere. Remembered in this browser. */
+const fundsBtn = document.getElementById('fundsBtn');
+S.showFunds = true;
+function setFunds(on, quiet){
+  S.showFunds = on;
+  try { localStorage.setItem('focusGraphFunds', on ? 'on' : 'off'); } catch(e){}
+  ['focus_cost','focus_benefit'].forEach(t => on ? S.hiddenTypes.delete(t) : S.hiddenTypes.add(t));
+  if (!on){
+    if (S.pop && (S.pop.cat==='funds' || S.pop.cat==='roi')) closePop();
+    [...S.expanded].filter(k => /\|(pick:)?funds$/.test(k)).forEach(collapse);
+    const sel = S.selected && S.nodes.get(S.selected); if (sel && isFund(sel.type)) select(null);
+  }
+  fundsBtn.innerHTML = `${svgGlyph('money').replace('#fff','currentColor')}<span>Funds ${on ? 'on' : 'off'}</span>`;
+  fundsBtn.classList.toggle('off', !on);
+  S.nodes.forEach(n => { const p = n.el.querySelector('.pills'); if (!p) return;
+    p.outerHTML = pillsHTML(n); n.w = n.el.offsetWidth; n.h = n.el.offsetHeight; n.r = Math.max(n.w,n.h)/2; });
+  if (!quiet){ refreshUI(); reheat(0.15); }
+}
+fundsBtn.onclick = () => setFunds(!S.showFunds);
+const qEl = document.getElementById('q');
+qEl.addEventListener('input', () => { S.query = qEl.value; draw(); });
+qEl.addEventListener('keydown', ev => {
+  if (ev.key === 'Enter'){
+    const q = qEl.value.trim().toLowerCase(); if (!q) return;
+    let n = [...S.nodes.values()].find(n => n.name.toLowerCase().includes(q));
+    if (!n){ // search the hierarchy and reveal the path
+      const fa = FA.find(f => f.name.toLowerCase().includes(q));
+      if (fa){ const chain=[]; let c=fa; while(c.parent){ chain.unshift(c.parent); c=FA_BY_ID[c.parent]; }
+        chain.forEach(id => { const pn = S.nodes.get('fa:'+id); if (pn && !S.expanded.has(pn.id+'|sub')) expand(pn,'sub'); });
+        n = S.nodes.get('fa:'+fa.id); }
+    }
+    if (n){ select(n.id); setTimeout(() => centerOn(n), 400); }
+  }
+  if (ev.key === 'Escape'){ qEl.value=''; S.query=''; qEl.blur(); draw(); }
+});
+document.addEventListener('keydown', ev => {
+  if (ev.target === qEl) return;
+  if (ev.key==='Escape') select(null);
+  if (ev.key==='f' || ev.key==='F') fit();
+  if (ev.key==='h' || ev.key==='H') home();
+  if (ev.key==='r' || ev.key==='R') resetGraph();
+  if (ev.key==='t' || ev.key==='T') themeBtn.click();
+  if (ev.key==='m' || ev.key==='M') fundsBtn.click();
+  if (ev.key==='l' || ev.key==='L') document.getElementById('zLayout').click();
+  if (ev.key==='+' || ev.key==='=') zoomAt(innerWidth/2, innerHeight/2, 1.2);
+  if (ev.key==='-') zoomAt(innerWidth/2, innerHeight/2, 1/1.2);
+  if (ev.key==='/'){ ev.preventDefault(); qEl.focus(); }
+});
+document.getElementById('zIn').onclick = () => zoomAt(innerWidth/2, innerHeight/2, 1.2);
+document.getElementById('zOut').onclick = () => zoomAt(innerWidth/2, innerHeight/2, 1/1.2);
+document.getElementById('zFit').onclick = () => fit();
+document.getElementById('homeBtn').onclick = home;
+document.getElementById('zReset').onclick = resetGraph;
+document.getElementById('zLayout').onclick = () => { S.nodes.forEach(n => n.pinned=false); reheat(1); setTimeout(() => fit(), 1200); };
+document.getElementById('revealBtn').onclick = () => { S.noCap = true;
+  [...S.nodes.values()].filter(n => n.type==='more').forEach(m => revealMore(m)); revealAll(); S.noCap = false; };
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x===t));
+  document.querySelectorAll('.pane').forEach(p => p.hidden = p.id !== t.dataset.pane);
+});
+addEventListener('resize', () => fit());
+
+/* boot: summary state. The strategy and its priorities only; everything else opens on demand. */
+{ let f = null; try { f = localStorage.getItem('focusGraphFunds'); } catch(e){} setFunds(f !== 'off', true); }
+document.getElementById('rootTitle').textContent = FA[0].name;
+if (LIVE){ const v = document.getElementById('viewing');
+  v.innerHTML = `<b style="color:var(--green)">●</b> Live: <b>${esc(LIVE.siteName)}</b> · ${FA.length} focus areas`;
+  v.title = `Read from ${LIVE.site} at ${new Date(LIVE.fetchedAt).toLocaleTimeString()}${LIVE.warnings && LIVE.warnings.length ? '\nWarnings: ' + LIVE.warnings.join('; ') : ''}`; }
+else if (window.FG_RESULT){ const v = document.getElementById('viewing'), r = window.FG_RESULT;
+  v.innerHTML = `<b style="color:var(--yellow)">●</b> Sample data`;
+  v.title = `Could not read this site's Focus (${r.reason || 'error'}): ${r.message || ''}`; }
+const root = addNode({faId:FA[0].id, type:'focus_area'}, null, 'root');
+expand(root, 'sub');
+placePriorities();
+select(root.id);
+applyView();
+reheat(1);
+setTimeout(homeView, 50); setTimeout(homeView, 1600);
+</script>
+</body>
+</html>

@@ -9,6 +9,7 @@ URLs, account IDs or app IDs; run `forge register` to create your own app before
 | App | Product | What it does |
 |---|---|---|
 | [Portfolio Impact Studio](impact-studio/) | Jira (global page, Custom UI) | Finds dependency conflicts and team overloads, simulates options and records a decision |
+| [Focus graph](focus-graph/) | Jira (global page, Custom UI) + Focus | Draws the Focus hierarchy as a node canvas, with ideas apart from work and linked to the work that delivers them |
 
 More apps will follow.
 
