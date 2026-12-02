@@ -79,9 +79,15 @@ opens the app sees Focus as that account does.
 | Tree, level, health, status, owner | `focusAreas` |
 | Goals | `linkedGoals`, with goal state |
 | Asks | `mercuryAsks`, with ask status |
-| Work | `linkedWorkSummary.count` only: the API gives a count, not the items |
-| ROI | `costSummary` and `benefitSummary` totals per financial version, 2026-01 to 2028-12 |
-| Ideas, risks, funds items | sample only: not readable through this route |
+| Ideas and Work | `mercury_normalizedWork.linkedWorkByFocusAreas`, the list behind a focus area's Work tab in Focus. Jira Product Discovery items (or type Idea) are Ideas, the rest is Work |
+| Idea to work links | Jira issue links, read through the site's Jira Focus Areas field (custom type `focus-areas`, id differs per site) |
+| ROI | Focus's own `benefitSummary.returnOnInvestment` (a percentage, rolled up from sub-focus areas); the page's (benefit − cost) / cost only when Focus gives none |
+| Risks, funds items | sample only: not readable through this route |
+
+The token must be a **classic** API token (Create API token, not the scoped kind) for an account that can see
+Focus on the site; a scoped token gets HTTP 401 from the gateway. If the read fails, the header shows
+*Sample data* with the reason, and `forge logs` shows each read (`[focus-graph] …`), including per focus area
+counts.
 
 Each site needs its own `external.fetch.backend` entry in the manifest.
 

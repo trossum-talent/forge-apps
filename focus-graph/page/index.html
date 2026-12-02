@@ -908,6 +908,7 @@ function generate(node, catKey){
   }
   node.gen[catKey] = out;
   if (catKey==='ideas' && !node.gen.work) generate(node, 'work');   // links need both lists
+  if (catKey==='work' && LIVE && node.fa && !node.gen.ideas) generate(node, 'ideas');   // live: tag work with its ideas
   if (catKey==='ideas' || catKey==='work') linkIdeas(node);
   return out;
 }
@@ -917,6 +918,12 @@ function generate(node, catKey){
    an edge joins them. */
 function linkIdeas(node){
   const g = node.gen; if (!g.ideas || !g.work || g.linked) return; g.linked = true;
+  if (LIVE && node.fa){   // live: real Jira issue links between this focus area's ideas and work
+    const byKey = {}; g.work.forEach(w => { if (w.key) byKey[w.key] = w; });
+    g.ideas.forEach(idea => { idea.delivery = (idea.links || []).map(k => byKey[k]).filter(Boolean);
+      idea.delivery.forEach(w => (w.ideas = w.ideas || []).push(idea)); });
+    return;
+  }
   const work = g.work.filter(w => w.type==='jira_work_item'); if (!work.length) return;
   g.ideas.forEach((idea, i) => {
     const h = hashStr(node.id + ':idea:' + i); idea.delivery = [];
@@ -944,8 +951,16 @@ function liveItems(node, catKey){
     st:{label:g.label || 'No status', k:GOAL_ST[g.state] || 'n', color:SC[GOAL_ST[g.state] || 'n']}}));
   if (catKey==='asks') return a.asks.map(q => ({type:'focus_ask', verb:'is impacted by', dir:'out', api:'focus', name:q.name, sk:node.id+':'+q.id, url:q.url,
     st:askSt(q.key, q.status)}));
+  if ((catKey==='ideas' || catKey==='work') && liveListed(node)){
+    const idea = catKey==='ideas';
+    return (idea ? a.ideas : a.work).map(it => ({type: idea ? 'jpd_idea' : 'jira_work_item', verb:'links', dir:'out', api:'focus',
+      name:`${it.key} ${it.name}`, key:it.key, sk:node.id+':'+it.key, url:it.url, links:it.links, variant: idea ? null : it.issueType,
+      st:{label:it.status || 'No status', k:it.statusKey, color:SC[it.statusKey] || SC.n}}));
+  }
   return [];
 }
+/* Live ideas and work are listed when the resolver could read the site's Jira Focus Areas field. */
+function liveListed(n){ const a = n && n.fa && n.fa.live; return !!(a && (a.ideas || a.work)); }
 
 function nodeKey(spec){
   if (spec.type==='more') return 'more:'+(++uid);
@@ -1159,8 +1174,12 @@ function roiOfLive(n){
   const C = (f.cost.find(x => x.version===ver) || f.cost[0] || {amount:0}).amount;
   const B = (f.benefit.find(x => x.version===ver) || f.benefit[0] || {amount:0}).amount;
   const cur = (f.cost[0] || f.benefit[0]).currency;
-  const roi = C ? (B - C)/C : null, k = roi === null ? 'n' : roi >= 0 ? 'g' : roi > -0.25 ? 'y' : 'r';
-  return {live:true, ver, C, B, net:B-C, roi, cur, f, k, color:SC[k], pct: roi === null ? 'n/a' : `${roi>=0?'+':'−'}${Math.abs(roi*100).toFixed(0)}%`};
+  // Focus's own ROI (benefitSummary.returnOnInvestment, a percentage, rolled up from sub-focus areas) wins;
+  // the page's (benefit − cost) / cost is only a fallback when Focus gives none.
+  const focusRoi = typeof f.roi === 'number' ? f.roi / 100 : null;
+  const roi = focusRoi !== null ? focusRoi : C ? (B - C)/C : null, k = roi === null ? 'n' : roi >= 0 ? 'g' : roi > -0.25 ? 'y' : 'r';
+  return {live:true, ver, C, B, net:B-C, roi, cur, f, k, color:SC[k], fromFocus: focusRoi !== null,
+    pct: roi === null ? 'n/a' : `${roi>=0?'+':'−'}${(Math.abs(roi*100)).toFixed(Math.abs(roi) < 0.1 ? 1 : 0)}%`};
 }
 function roiOf(n){
   if (LIVE && n.fa) return roiOfLive(n);
@@ -1358,13 +1377,13 @@ const PILL_CATS = ['asks','ideas','work','risks','goals','funds'];
 function pillsHTML(n){
   return `<div class="pills">${PILL_CATS.filter(k => S.showFunds || k!=='funds').map(k => { const c = CAT_BY_KEY[k], live = !!(LIVE && n.fa);
     if (live && k==='funds'){ const r = S.showFunds && roiOf(n); return r ? roiPill(r) : ''; }
-    const cnt = live && k==='work' ? n.fa.live.workCount : generate(n, k).length; if (!cnt) return '';
+    const cnt = live && k==='work' && !liveListed(n) ? n.fa.live.workCount : generate(n, k).length; if (!cnt && !(live && liveListed(n) && (k==='work' || k==='ideas'))) return '';
     const ru = k==='asks' ? null : catRollup(n, k);
     let h = `<span class="pill" data-pill="${k}" title="Show ${c.label.toLowerCase()}${ru ? ' · '+ru.title : ''}"><span class="dot" style="background:${c.color}">${svgGlyph(c.glyph)}</span>${c.label}<b>${cnt}</b>${ru ? `<i class="sd" style="background:${ru.color}"></i>` : ''}</span>`;
     if (k==='funds') h += roiPill(roiOf(n));
     return h; }).join('')}</div>`;
 }
-const roiPill = r => `<span class="pill roi" data-pill="roi" style="--sc:${r.color}" title="Return on investment: benefits against costs${r.live ? '' : ', 2026 to 2028'}"><span class="dot" style="background:${r.color}">${svgGlyph('benefit')}</span>ROI<b>${r.pct}</b></span>`;
+const roiPill = r => `<span class="pill roi" data-pill="roi" style="--sc:${r.color}" title="${r.fromFocus ? `ROI from Focus: ${(r.roi*100).toFixed(2)}%, including sub-focus areas` : `Return on investment: benefits against costs${r.live ? '' : ', 2026 to 2028'}`}"><span class="dot" style="background:${r.color}">${svgGlyph('benefit')}</span>ROI<b>${r.pct}</b></span>`;
 const popsEl = document.getElementById('pops');
 function openPop(n, cat){
   if (S.pop && S.pop.id===n.id && S.pop.cat===cat){ closePop(); draw(); return; }
@@ -1389,7 +1408,7 @@ function renderPop(){
     if (box.querySelector('[data-all]')) box.querySelector('[data-all]').onclick = () => { collapse(n.id+'|pick:funds'); closePop(); expand(n, 'funds'); select(n.id); if (S.expanded.has(n.id+'|funds')) focusCamera(n); };
     positionPop(); return;
   }
-  if (LIVE && n.fa && S.pop.cat==='work'){
+  if (LIVE && n.fa && S.pop.cat==='work' && !liveListed(n)){
     const cnt = n.fa.live.workCount;
     popsEl.innerHTML = `<div class="fpop"><div class="ph"><span class="tile" style="background:${CAT_BY_KEY.work.color}">${svgGlyph('workitem')}</span><span>Work</span>
       <span style="font:11px var(--mono);color:var(--subtlest)">${cnt}</span><span class="sp"></span><button class="x" title="Close">×</button></div>
@@ -1409,7 +1428,7 @@ function renderPop(){
     <div class="pl">${items.map((sp,i) => { const placed = sp.nid && S.nodes.has(sp.nid);
       return `<button class="pi${placed?' on':''}" data-i="${i}" title="${sp.target ? 'Go to the focus area this ask is for' : placed?'On the canvas: select it':'Put it on the canvas'}">${tileHTML(sp.type, PRODUCTS[T[sp.type].product].color)}
         <span class="nm">${esc(sp.name)}${sp.target ? `<span class="tg">→ ${esc(FA_BY_ID[sp.target].name)}</span>` : ''}${linkTag(sp)}${stHTML(itemStatus(sp))}</span>${isFund(sp.type) ? `<span class="v">${esc(fundValue(sp))}</span>` : ''}${sp.target ? '<span class="go">Open ›</span>' : ''}</button>`; }).join('')}</div>
-    <div class="pf"><button data-all>${onCanvas ? 'Hide from canvas' : 'Show all on canvas'}</button>${(c.key==='ideas' || c.key==='work') && !LIVE ? `<button data-both title="Ideas and work on the canvas, with the links between them">Show ideas with work</button>` : ''}</div></div>`;
+    <div class="pf"><button data-all>${onCanvas ? 'Hide from canvas' : 'Show all on canvas'}</button>${(c.key==='ideas' || c.key==='work') && (!LIVE || liveListed(n)) ? `<button data-both title="Ideas and work on the canvas, with the links between them">Show ideas with work</button>` : ''}</div></div>`;
   const box = popsEl.firstChild;
   box.addEventListener('pointerdown', ev => ev.stopPropagation());
   box.addEventListener('wheel', ev => ev.stopPropagation());
@@ -1675,7 +1694,7 @@ function renderSidebar(){
   const cats = document.getElementById('cats');
   let html = '';
   const row = (c, n) => {
-    const liveWork = !!(LIVE && n && n.fa && c.key==='work');
+    const liveWork = !!(LIVE && n && n.fa && c.key==='work' && !liveListed(n));
     const count = n ? (liveWork ? n.fa.live.workCount : generate(n, c.key).length) : 0;
     const on = n && S.expanded.has(n.id+'|'+c.key);
     return `<button class="cat${on?' on':''}" data-cat="${c.key}" ${!n || !count || liveWork ? 'disabled' : ''} title="${liveWork ? 'Focus gives the number of linked work items, not the items' : 'Source: ' + esc(c.api)}">
@@ -1948,7 +1967,7 @@ if (LIVE){ const v = document.getElementById('viewing');
   v.innerHTML = `<b style="color:var(--green)">●</b> Live: <b>${esc(LIVE.siteName)}</b> · ${FA.length} focus areas`;
   v.title = `Read from ${LIVE.site} at ${new Date(LIVE.fetchedAt).toLocaleTimeString()}${LIVE.warnings && LIVE.warnings.length ? '\nWarnings: ' + LIVE.warnings.join('; ') : ''}`; }
 else if (window.FG_RESULT){ const v = document.getElementById('viewing'), r = window.FG_RESULT;
-  v.innerHTML = `<b style="color:var(--yellow)">●</b> Sample data`;
+  v.innerHTML = `<b style="color:var(--yellow)">●</b> Sample data · could not read this site's Focus (${esc(r.reason || 'error')}): ${esc((r.message || '').slice(0, 160))}`;
   v.title = `Could not read this site's Focus (${r.reason || 'error'}): ${r.message || ''}`; }
 const root = addNode({faId:FA[0].id, type:'focus_area'}, null, 'root');
 expand(root, 'sub');
