@@ -16,8 +16,12 @@ resources:
   - key: graph
     path: static/build
 permissions:
-  # Forge has no Focus scope, so the resolver calls the site's GraphQL gateway over egress with an API token.
-  # Replace the address with your own site. Add one entry per site the app is installed on.
+  # Reads go as the logged-in user (asUser). Forge has no Focus scopes yet (read:focus-areas:focus is rejected),
+  # so Focus may refuse the user read; Jira works with read:jira-work.
+  scopes:
+    - read:jira-work
+  # Fallback: if Focus or Jira refuses the user read, the resolver calls the site's GraphQL gateway over egress
+  # with FOCUS_EMAIL + FOCUS_API_TOKEN. Replace the address with your own site; add one entry per site.
   external:
     fetch:
       backend:

@@ -1,4 +1,10 @@
 import Resolver from '@forge/resolver';
+import api, { assumeTrustedRoute, NeedsAuthenticationError } from '@forge/api';
+
+/* Reads go as the logged-in user first (Forge adds the credentials, no stored token, the user's own permissions).
+   If Focus or Jira refuses that, the resolver falls back to FOCUS_EMAIL + FOCUS_API_TOKEN over egress. */
+const AS_USER = 'forge-as-user';
+const needsConsent = (e) => e instanceof NeedsAuthenticationError || e?.name === 'NeedsAuthenticationError';
 
 /* Reads the Focus areas of the site the app is installed on, read only.
    Route 1 (default): Mercury GraphQL on the site gateway with Basic auth from encrypted Forge variables
@@ -55,11 +61,14 @@ function normalise(n) {
    One JQL search returns them all; issues in product_discovery projects are JPD ideas, the rest is work.
    Issue links between an idea and a work item are kept so the page can draw "is delivered by". */
 async function jira(site, auth, path, body) {
-  const res = await fetch(`${site}${path}`, {
+  const init = {
     method: body ? 'POST' : 'GET',
-    headers: { Authorization: auth, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
-  });
+  };
+  const res = auth === AS_USER
+    ? await api.asUser().requestJira(assumeTrustedRoute(path), init)
+    : await fetch(`${site}${path}`, { ...init, headers: { ...init.headers, Authorization: auth } });
   if (!res.ok) throw new Error(`Jira ${path} returned HTTP ${res.status}`);
   return res.json();
 }
@@ -143,14 +152,14 @@ async function readFocusWork(site, auth, cloudId, areaIds) {
 }
 
 async function gql(site, auth, cloudId, query, variables, name) {
-  const res = await fetch(`${site}/gateway/api/graphql`, {
-    method: 'POST',
-    headers: {
-      Authorization: auth, 'Content-Type': 'application/json', Accept: 'application/json',
-      'X-ExperimentalApi': 'Mercury', 'X-Query-Context': `ari:cloud:platform::site/${cloudId}`,
-    },
-    body: JSON.stringify({ query, operationName: name, variables }),
-  });
+  const extra = { 'X-ExperimentalApi': 'Mercury', 'X-Query-Context': `ari:cloud:platform::site/${cloudId}` };
+  const res = auth === AS_USER
+    ? await api.asUser().requestGraph(query, variables, extra)
+    : await fetch(`${site}/gateway/api/graphql`, {
+      method: 'POST',
+      headers: { Authorization: auth, 'Content-Type': 'application/json', Accept: 'application/json', ...extra },
+      body: JSON.stringify({ query, operationName: name, variables }),
+    });
   const text = await res.text();
   let body; try { body = JSON.parse(text); } catch { throw new Error(`Focus returned HTTP ${res.status}: ${text.slice(0, 200)}`); }
   if (!res.ok && !body.data) throw new Error(`Focus returned HTTP ${res.status}: ${JSON.stringify(body.errors || body).slice(0, 300)}`);
@@ -163,31 +172,60 @@ resolver.define('getGraph', async ({ context }) => {
   const email = process.env.FOCUS_EMAIL, token = process.env.FOCUS_API_TOKEN;
   console.log('[focus-graph] getGraph', site, cloudId, `email set: ${!!process.env.FOCUS_EMAIL}`, `token set: ${!!process.env.FOCUS_API_TOKEN}`);
   if (!site || !cloudId) return { ok: false, reason: 'no-site', message: 'Forge did not pass the site URL or cloud id.' };
-  if (!email || !token) return { ok: false, reason: 'no-credentials', site, message: 'FOCUS_EMAIL and FOCUS_API_TOKEN are not set for this environment.' };
-  const auth = `Basic ${Buffer.from(`${email}:${token}`).toString('base64')}`;
-  const nodes = [], warnings = new Set();
-  let after = null;
-  try {
+  const basic = email && token ? `Basic ${Buffer.from(`${email}:${token}`).toString('base64')}` : null;
+  const warnings = new Set();
+
+  async function readAreas(auth) {
+    const nodes = [];
+    let after = null;
     for (let page = 0; page < 20; page++) {
       const body = await gql(site, auth, cloudId, AREAS, { cloudId, after }, 'FgFocusAreas');
       (body.errors || []).forEach((e) => warnings.add(String(e.message).slice(0, 160)));
       const conn = body.data?.mercury?.focusAreas;
-      if (!conn) throw new Error((body.errors || []).map((e) => e.message).join('; ') || 'No focus areas returned.');
+      if (!conn) {
+        // Error metadata only (no Focus content), so a refusal can be told apart from a bad query.
+        const meta = (body.errors || []).map((e) => ({ m: String(e.message).slice(0, 80), path: e.path, ext: e.extensions && { statusCode: e.extensions.statusCode, classification: e.extensions.classification, errorType: e.extensions.errorType, requiredScopes: e.extensions.requiredScopes } }));
+        console.error('[focus-graph] focus errors', auth === AS_USER ? 'as user' : 'as token', JSON.stringify(meta).slice(0, 700));
+        throw new Error((body.errors || []).map((e) => e.message).join('; ') || 'No focus areas returned.');
+      }
       conn.edges.forEach((e) => { if (e.node && !e.node.archived) nodes.push(normalise(e.node)); });
       if (!conn.pageInfo?.hasNextPage) break;
       after = conn.pageInfo.endCursor;
     }
-  } catch (e) {
-    console.error('[focus-graph] read failed', site, String(e.message || e).slice(0, 400));
-    return { ok: false, reason: 'read-failed', site, message: String(e.message || e).slice(0, 400) };
+    return nodes;
   }
+
+  let auth = AS_USER, nodes;
+  try {
+    nodes = await readAreas(AS_USER);
+  } catch (e) {
+    if (needsConsent(e)) throw e; // Forge shows the "Allow access" prompt to the user.
+    console.error('[focus-graph] read as user failed', String(e.message || e).slice(0, 300));
+    if (!basic) return { ok: false, reason: 'read-failed', site, message: `Reading as you failed (${String(e.message || e).slice(0, 200)}) and no fallback token is set.` };
+    auth = basic;
+    try { nodes = await readAreas(basic); }
+    catch (e2) {
+      console.error('[focus-graph] read failed', site, String(e2.message || e2).slice(0, 400));
+      return { ok: false, reason: 'read-failed', site, message: String(e2.message || e2).slice(0, 400) };
+    }
+  }
+  const readAs = auth === AS_USER ? 'user' : 'token';
+  console.log('[focus-graph] focus areas read as', readAs);
   try {
     // Focus's own list first; the Jira Focus Areas field adds issue links and any item Focus did not return.
     let focus = null, jiraRead = null;
     try { focus = await readFocusWork(site, auth, cloudId, nodes.map((n) => n.ari)); }
     catch (e) { console.error('[focus-graph] focus linked work failed', String(e.message || e).slice(0, 300)); warnings.add(`Focus work list: ${String(e.message || e).slice(0, 120)}`); }
-    try { jiraRead = await readLinkedIssues(site, auth); if (jiraRead.note) warnings.add(jiraRead.note); }
-    catch (e) { console.error('[focus-graph] linked issues failed', String(e.message || e).slice(0, 300)); }
+    try { jiraRead = await readLinkedIssues(site, AS_USER); console.log('[focus-graph] jira read as user'); }
+    catch (e) {
+      if (needsConsent(e)) throw e;
+      console.error('[focus-graph] jira as user failed', String(e.message || e).slice(0, 200));
+      if (basic) {
+        try { jiraRead = await readLinkedIssues(site, basic); console.log('[focus-graph] jira read as token'); }
+        catch (e2) { console.error('[focus-graph] linked issues failed', String(e2.message || e2).slice(0, 300)); }
+      }
+    }
+    if (jiraRead?.note) warnings.add(jiraRead.note);
     if (focus?.restricted) warnings.add(`${focus.restricted} linked items are not visible to the app's account.`);
     const jira = jiraRead?.byArea;
     if (focus || jira) nodes.forEach((n) => {
@@ -204,11 +242,11 @@ resolver.define('getGraph', async ({ context }) => {
   nodes.forEach((n) =>
     console.log('[focus-graph] area', n.name, `focus count ${n.workCount}`, `ideas ${n.ideas?.length ?? '-'}`, `work ${n.work?.length ?? '-'}`,
     `roi ${JSON.stringify(n.funds.roi)}`, `cost ${JSON.stringify(n.funds.cost)}`, `benefit ${JSON.stringify(n.funds.benefit)}`));
-  console.log('[focus-graph] read ok', site, `${nodes.length} focus areas`, [...warnings].slice(0, 5));
+  console.log('[focus-graph] read ok', site, `as ${readAs}`, `${nodes.length} focus areas`, [...warnings].slice(0, 5));
   if (!nodes.length) return { ok: false, reason: 'no-focus-areas', site,
     message: `The read worked but returned no active focus areas.${warnings.size ? ' Warnings: ' + [...warnings].slice(0, 3).join('; ') : ''}` };
   return { ok: true, site, siteName: site.replace(/^https:\/\//, '').replace(/\.atlassian\.net$/, ''),
-    fetchedAt: new Date().toISOString(), areas: nodes, warnings: [...warnings].slice(0, 5) };
+    fetchedAt: new Date().toISOString(), readAs, areas: nodes, warnings: [...warnings].slice(0, 5) };
 });
 
 export const handler = resolver.getDefinitions();

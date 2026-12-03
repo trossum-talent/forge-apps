@@ -53,14 +53,17 @@ forge deploy
 forge install         # choose Jira and your site
 ```
 
-3. To read live data, set an Atlassian account email and API token as encrypted variables, then deploy again
-   (variables take effect on the next deploy):
+3. Focus needs a fallback account: set an Atlassian account email and classic API token as encrypted
+   variables, then deploy again (variables take effect on the next deploy). Each command prompts for the
+   value with hidden input; don't put the token on the command line:
 
 ```bash
-forge variables set --encrypt FOCUS_EMAIL you@example.com
-forge variables set --encrypt FOCUS_API_TOKEN <api-token>
+forge variables set --encrypt FOCUS_EMAIL
+forge variables set --encrypt FOCUS_API_TOKEN
 forge deploy
 ```
+
+The first time someone opens the page, Forge asks them to **Allow access** once.
 
 Then open **Apps → Focus graph** in Jira. The header shows *Live* with the number of focus areas read, or
 *Sample data* when the read fails (hover it for the reason).
@@ -70,9 +73,16 @@ replaces it.
 
 ## Live data
 
-The resolver (`src/index.js`) reads Focus through the site's GraphQL gateway with Basic auth from the two
-variables. Forge has no Focus scope, so this is a demo route, not a supported contract, and everyone who
-opens the app sees Focus as that account does.
+The resolver (`src/index.js`) reads as the logged-in user first, with Forge's own credentials:
+
+- **Jira** (linked ideas, work items, issue links) goes through `api.asUser().requestJira` with the
+  `read:jira-work` scope, so each person sees what they can see in Jira.
+- **Focus** is tried with `api.asUser().requestGraph`, but Forge has no Focus scope yet: the gateway answers
+  403 `InsufficientOAuthScopes`, and `forge lint` rejects the public `read:focus-areas:focus` scope. The
+  resolver then reads Focus through the site's GraphQL gateway with Basic auth from the two variables. That is
+  a demo route, not a supported contract, and everyone who opens the app sees Focus as that account does.
+
+`forge logs` shows which credentials each part used (`focus areas read as token`, `jira read as user`).
 
 | On the card | Live source |
 |---|---|
@@ -94,7 +104,7 @@ Each site needs its own `external.fetch.backend` entry in the manifest.
 ## Project layout
 
 ```
-manifest.yml          jira:globalPage, one resolver function, egress to your site
+manifest.yml          jira:globalPage, one resolver function, read:jira-work, egress to your site
 page/index.html       the whole page: styles, markup, sample data and canvas code
 src/index.js          resolver: reads the site's focus areas, goals, asks and funds totals
 src/bridge-entry.js   runs the live read, routes external links through the Forge router, then loads the page
